@@ -221,9 +221,16 @@ def recipe_to_cloud_body(recipe: dict) -> dict:
             separators=(",", ":"),
         ),
     }
-    if bypass_enabled == 1:
-        body["bypassTemp"] = float(recipe.get("bypass_temp_c", 85.0))
-        body["bypassVolume"] = float(recipe.get("bypass_volume_ml", 5.0))
+    # A recipe keeps its bypass values with bypass off (the xBloom app stores
+    # them either way), so they are sent whenever the recipe has them; leaving
+    # them out of an update erased them.
+    for field, key, default in (("bypass_temp_c", "bypassTemp", 85.0),
+                                ("bypass_volume_ml", "bypassVolume", 5.0)):
+        value = recipe.get(field)
+        if value not in (None, ""):
+            body[key] = float(value)
+        elif bypass_enabled == 1:
+            body[key] = default
     return body
 
 

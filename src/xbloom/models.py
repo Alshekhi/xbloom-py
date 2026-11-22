@@ -102,7 +102,7 @@ class CommunityPage(TypedDict):
 
 class Recipe(_RecipeRequired, total=False):
     """Full recipe record. Optional fields absent when not applicable."""
-    bypass_temp_c: float      # bypassTemp — absent when bypass_water_enabled == 2
-    bypass_volume_ml: float   # bypassVolume — absent when bypass_water_enabled == 2
+    bypass_temp_c: float      # bypassTemp — kept with bypass off too; absent when never set
+    bypass_volume_ml: float   # bypassVolume — kept with bypass off too; absent when never set
     pod: dict                 # podsVo — absent when recipe has no linked pod
     shared: bool              # True for a downloaded "Shared Recipe" (tuMyRecipeShared)

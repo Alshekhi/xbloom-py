@@ -124,6 +124,23 @@ def test_recipe_to_cloud_body_bypass_enabled_adds_fields():
     assert body["bypassVolume"] == 10.0
 
 
+def test_recipe_to_cloud_body_keeps_bypass_values_while_bypass_is_off():
+    # The xBloom app stores bypass temperature and volume with bypass off too;
+    # an edit that dropped them lost them from the recipe for good.
+    r = {**RECIPE, "bypass_water_enabled": 2, "bypass_temp_c": 85.0,
+         "bypass_volume_ml": 5.0}
+    body = recipe_to_cloud_body(r)
+    assert body["isEnableBypassWater"] == 2
+    assert body["bypassTemp"] == 85.0
+    assert body["bypassVolume"] == 5.0
+
+
+def test_recipe_to_cloud_body_sends_no_bypass_values_it_does_not_have():
+    body = recipe_to_cloud_body({**RECIPE, "bypass_water_enabled": 2})
+    assert "bypassTemp" not in body
+    assert "bypassVolume" not in body
+
+
 def test_recipe_to_cloud_body_autolabels_unnamed_pours():
     r = {**RECIPE, "pours": [
         {"volume_ml": 30, "temperature_c": 92, "pattern": 2},
