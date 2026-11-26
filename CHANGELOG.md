@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 — 2026-11-26
+
+- **Bypass values survive a save with bypass off.** `recipe_to_cloud_body`
+  sent `bypassTemp` and `bypassVolume` only while bypass was on, so updating
+  a recipe that had bypass off erased the values the xBloom app keeps with
+  it. They are now sent whenever the recipe has them.
+
 ## 0.6.0 — 2026-11-19
 
 The low-water switch and the water a brew has poured can be read, and the
