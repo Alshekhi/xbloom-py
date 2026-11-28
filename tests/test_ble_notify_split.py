@@ -188,3 +188,32 @@ def test_a_new_link_starts_on_a_fresh_frame():
 def test_a_lone_frame_that_cannot_be_walked_is_still_decoded_whole():
     frame = bytes.fromhex("580207429e0000000000c10000")
     assert ble.NotificationAssembler().feed(frame) == [frame]
+
+
+# Seen live 2026-11-27: the rest of a split weight frame never arrived, and
+# what came next joined to its first four bytes read as a frame of 193 bytes.
+# Held for that length, the complete frames behind it were dropped with it.
+WATER_1 = bytes.fromhex("5802074b9e10000000c1003072458e62")
+WATER_2 = bytes.fromhex("5802074b9e10000000c10050914532a4")
+LOST_TAIL = bytes.fromhex("00c10000000016b5")
+
+
+def test_whole_frames_after_a_lost_continuation_are_kept():
+    frames = ble.NotificationAssembler()
+    assert frames.feed(WATER + WEIGHT[:4]) == [WATER]
+    assert frames.feed(LOST_TAIL + WATER_1 + WEIGHT) == [WATER_1, WEIGHT]
+    assert frames.feed(WATER_2) == [WATER_2]
+
+
+def test_a_lost_continuation_is_not_held_waiting_for_its_length():
+    frames = ble.NotificationAssembler()
+    frames.feed(WATER + WEIGHT[:4])
+    assert frames.feed(LOST_TAIL) == []
+    assert frames.feed(WATER_1 + WEIGHT) == [WATER_1, WEIGHT]
+
+
+def test_whole_frames_inside_a_join_that_fails_are_kept():
+    frames = ble.NotificationAssembler()
+    frames.feed(WEIGHT[:4])
+    # The join declares a length the bytes reach, and its checksum fails.
+    assert frames.feed(WEIGHT[4:-1] + WATER_1) == [WATER_1]

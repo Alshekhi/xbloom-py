@@ -911,6 +911,18 @@ def _walk(data: bytes) -> tuple[list[bytes], bytes]:
     return frames, data[i:]
 
 
+def _first_whole_frame(data: bytes, start: int = 0) -> int | None:
+    """Where the first complete frame whose checksum holds begins in `data`,
+    from `start` on, or None."""
+    i = data.find(b"\x58\x02", start)
+    while i != -1:
+        length = _frame_length(data[i:])
+        if length is not None and length <= len(data) - i and _crc_ok(data[i:i + length]):
+            return i
+        i = data.find(b"\x58\x02", i + 1)
+    return None
+
+
 def _could_open_a_frame(data: bytes) -> bool:
     """`data` is the start of a frame the next notification may complete."""
     if data[:2] == b"\x58\x02"[:len(data[:2])] and len(data) < 9:
@@ -968,17 +980,27 @@ class NotificationAssembler:
         if self._pending:
             joined = self._pending + data
             length = _frame_length(joined)
-            if length is not None and length > len(joined):
+            if (length is not None and length > len(joined)
+                    and _first_whole_frame(data) is None):
                 # Still not all of it: a frame longer than two notifications.
+                # A whole frame arriving says otherwise: the rest of the
+                # pending one was lost, and its length was read from bytes
+                # that were never its own.
                 self._pending = joined
                 return []
             pending, self._pending = self._pending, b""
-            if length is not None and _crc_ok(joined[:length]):
+            if length is not None and length <= len(joined) and _crc_ok(joined[:length]):
                 frames.append(joined[:length])
                 data = joined[length:]
             else:
+                # Not a split frame after all. Whole frames already held
+                # behind it are kept: only the bytes before them are dropped.
+                start = _first_whole_frame(joined, 1)
+                dropped = pending if start is None else joined[:start]
                 log.debug("dropping %d bytes of a frame never completed: %s",
-                          len(pending), pending.hex())
+                          len(dropped), dropped.hex())
+                if start is not None:
+                    data = joined[start:]
         if not data:
             return frames
         walked, rest = _walk(data)
