@@ -426,6 +426,12 @@ CMD_BREW_RESUME   = 40524  # 0x9E4C — 暂停之后开始 (resume after pause)
 CMD_BREW_STOP     = 40519  # 0x9E47 — 全流程冲泡停止 (full-process brew stop)
 
 
+def packet_handshake() -> bytes:
+    """Build the handshake frame (cmd 8100). The machine answers every one with
+    its status reply (40521), and starts sending notifications to this link."""
+    return _build_frame(CMD_HANDSHAKE, list(HANDSHAKE_DATA))
+
+
 def packet_tare() -> bytes:
     """Build the BLE frame that zeroes the scale (cmd 8500, no data)."""
     return _build_frame(CMD_TARE)
@@ -1197,6 +1203,9 @@ class XBloomBleClient:
         self._on_event = on_event
         self._client = None  # bleak.BleakClient set on connect
         self._enjoy = asyncio.Event()
+        # Set when the link drops (bleak's disconnect callback): nothing more
+        # can be heard on it, so a wait for ENJOY ends then.
+        self._link_lost = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
 
         # Send-and-confirm state. `_notify_active` is set True in brew() once
@@ -1219,6 +1228,33 @@ class XBloomBleClient:
 
     async def __aexit__(self, *_: object) -> None:
         await self.disconnect()
+
+    def _reset_link_state(self) -> None:
+        """A new connection starts with its link up."""
+        self._link_lost.clear()
+
+    def _on_disconnected(self, client: object) -> None:
+        """bleak's disconnect callback: the link is gone, by either side."""
+        import asyncio
+
+        if self._client is not None and client is not None and client is not self._client:
+            return  # an earlier link's late word, not this one's
+
+        log.debug("BLE link to %s dropped", self._name)
+        loop = self._loop
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if loop is not None and running is not loop:
+            loop.call_soon_threadsafe(self._link_lost.set)
+        else:
+            self._link_lost.set()
+
+    @property
+    def link_lost(self) -> bool:
+        """True once the link this client opened has dropped."""
+        return self._link_lost.is_set()
 
     async def _connect(self) -> None:
         import asyncio
@@ -1250,6 +1286,7 @@ class XBloomBleClient:
                 client_class=__import__("bleak").BleakClient,
                 device=device,
                 name=self._name,
+                disconnected_callback=self._on_disconnected,
                 max_attempts=3,
                 use_services_cache=False,
             )
@@ -1257,9 +1294,12 @@ class XBloomBleClient:
             # bleak_retry_connector may not be present; fall back to a plain
             # BleakClient so this module still works without it.
             from bleak import BleakClient
-            self._client = BleakClient(device)
+            self._client = BleakClient(device, disconnected_callback=self._on_disconnected)
             await self._client.connect()
 
+        # Cleared only now: the connect's own retries can drop and re-open the
+        # link, and that drop is not this connection's.
+        self._reset_link_state()
         if not self._client.is_connected:
             raise RuntimeError(f"BLE connect to {self._name} returned but is_connected=False")
         log.debug("BLE connected to %s (verified)", self._name)
@@ -1540,19 +1580,25 @@ class XBloomBleClient:
         self._loop = asyncio.get_running_loop()
         if not await self._ensure_notify():
             return None  # no echo/notify stream — can't observe the status reply
-        self._snapshot_future = self._loop.create_future()
+        pending = self._snapshot_future
+        if pending is not None and not pending.done():
+            # A read already asked: its reply answers this one too.
+            try:
+                return await asyncio.wait_for(asyncio.shield(pending), timeout=timeout)
+            except asyncio.TimeoutError:
+                return None
+        future = self._snapshot_future = self._loop.create_future()
         try:
             # The handshake is what makes the machine send the status reply.
             # Confirmed and re-sent like any command: a machine asleep can miss
             # the first frame, and a single unconfirmed handshake then left the
             # refresh with nothing at all to read.
             try:
-                hs = _build_frame(CMD_HANDSHAKE, list(HANDSHAKE_DATA))
-                await self.write_confirmed("handshake", hs)
+                await self.write_confirmed("handshake", packet_handshake())
             except Exception as err:  # noqa: BLE001
                 log.debug("snapshot handshake nudge failed: %s", err)
             try:
-                decoded = await asyncio.wait_for(self._snapshot_future, timeout=timeout)
+                decoded = await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
                 log.info("BLE status snapshot: %s", decoded)
                 return decoded
             except asyncio.TimeoutError:
@@ -1561,7 +1607,8 @@ class XBloomBleClient:
                 )
                 return None
         finally:
-            self._snapshot_future = None
+            if self._snapshot_future is future:
+                self._snapshot_future = None
 
     async def brew(self, recipe: dict) -> None:
         """Send the brew sequence to FFE1 (handshake, bypass+dose, set-cup,
@@ -1650,9 +1697,21 @@ class XBloomBleClient:
             await asyncio.sleep(2)
             return False
 
-        try:
-            await asyncio.wait_for(self._enjoy.wait(), timeout=timeout)
+        if self._enjoy.is_set():
             return True
-        except asyncio.TimeoutError:
-            log.warning("brew did not complete within %ds — disconnecting anyway", timeout)
+        enjoy = asyncio.ensure_future(self._enjoy.wait())
+        lost = asyncio.ensure_future(self._link_lost.wait())
+        try:
+            done, _ = await asyncio.wait({enjoy, lost}, timeout=timeout,
+                                         return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (enjoy, lost):
+                if not task.done():
+                    task.cancel()
+        if self._enjoy.is_set():
+            return True
+        if lost in done:
+            log.warning("BLE link dropped before the brew's end was heard")
             return False
+        log.warning("brew did not complete within %ds — disconnecting anyway", timeout)
+        return False

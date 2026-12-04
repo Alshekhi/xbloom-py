@@ -41,7 +41,7 @@ from typing import Any, Awaitable, Callable, Coroutine
 from .ble import (
     CMD_EXECUTE, CMD_HANDSHAKE, FFE1_UUID, FFE2_UUID, HANDSHAKE_DATA, SETTLE_AFTER_ECHO_S,
     CommandRefused, CommandUnanswered, _build_frame, build_brew_frames,
-    NotificationAssembler, decode_notification,
+    NOTIFY_MACHINE_INFO, NotificationAssembler, decode_notification, packet_handshake,
 )
 
 _LOGGER = logging.getLogger("xbloom.mode_listener")
@@ -87,6 +87,8 @@ class XBloomModeListener:
         on_raw: Callable[[dict], None] | None = None,
     ) -> None:
         self._resolve_device = ble_device_resolver
+        # Answered by the next status reply (read_status_snapshot).
+        self._status_future = None
         self.mode_name = mode_name
         self._filter = notification_filter
         self._on_event = on_event
@@ -191,6 +193,42 @@ class XBloomModeListener:
         except Exception as err:  # noqa: BLE001
             self._link_lost = str(err)
             raise
+
+    async def read_status_snapshot(self, timeout: float = 4.0) -> dict | None:
+        """Send the handshake over the *held* session and return its status reply.
+
+        The status reply (40521) comes once per handshake, so a session sees
+        the machine's readings as they were when it connected. A handshake
+        sent again brings fresh ones without a second link. None when no reply
+        came in time.
+        """
+        import asyncio
+
+
+        loop = self._loop
+        if self._ble is None or loop is None:
+            raise RuntimeError(f"[{self.mode_name} mode] no session holds the link")
+        pending = self._status_future
+        if pending is not None and not pending.done():
+            # A read already asked: its reply answers this one too.
+            try:
+                return await asyncio.wait_for(asyncio.shield(pending), timeout)
+            except asyncio.TimeoutError:
+                return None
+        future = self._status_future = loop.create_future()
+        try:
+            await self.send_confirmed("handshake", packet_handshake())
+            return await asyncio.wait_for(asyncio.shield(future), timeout)
+        except asyncio.TimeoutError:
+            return None
+        finally:
+            if self._status_future is future:
+                self._status_future = None
+
+    def _resolve_status(self, decoded: dict) -> None:
+        future = self._status_future
+        if future is not None and not future.done():
+            future.set_result(decoded)
 
     async def send_brew(self, recipe: dict) -> None:
         """Send a recipe brew over the *held* session.
@@ -414,6 +452,10 @@ class XBloomModeListener:
         if decoded is None:
             return
         cmd = decoded.get("cmd")
+        if (cmd == NOTIFY_MACHINE_INFO and self._status_future is not None
+                and self._loop is not None):
+            # Answers read_status_snapshot; bleak calls this from its thread.
+            self._loop.call_soon_threadsafe(self._resolve_status, decoded)
         if cmd not in (20501, 40523):
             _LOGGER.debug(
                 "[%s mode] notify cmd=%s decoded=%s",
