@@ -693,10 +693,10 @@ NOTIFY_WEIGHT_ALT       = 10507
 NOTIFY_WATER_VOLUME     = 40523
 NOTIFY_BLOOM            = 40510
 NOTIFY_ENJOY            = 40512
-NOTIFY_MACHINE_INFO     = 40521  # RD_MachineInfo — periodic status heartbeat
+NOTIFY_MACHINE_INFO     = 40521  # RD_MachineInfo — status reply, sent once per handshake (8100)
 # RD_ErrorLackOfWater: the low-water switch changed. Sent on every change, in
 # both directions, and once on connect; payload byte 0 is the switch (1 water,
-# 0 low), the same reading as the heartbeat's waterEnough. Seen live
+# 0 low), the same reading as the status reply's waterEnough. Seen live
 # 2026-11-13 on V12.0D.500.
 NOTIFY_LACK_OF_WATER    = 40522
 
@@ -863,7 +863,7 @@ def parse_ffe3_packet(data: bytes) -> dict | None:
     if len(data) < 10:
         return None
     if data[0] != 0x58 or data[1] != 0x02:
-        return None  # not a standard 5802 frame (may be idle heartbeat)
+        return None  # not a standard 5802 frame (an 11-byte 0x02 frame was seen at idle)
 
     code = struct.unpack_from("<H", data, 3)[0]
     # Frame: 58 02 07 [cmd 2] [len 4] [status 1] [payload N] [crc 2]
@@ -1087,9 +1087,10 @@ def decode_notification(data: bytes) -> dict | None:
         # Recipe card scanned — payload is a null-padded ASCII pod id.
         out["pod_id"] = payload.split(b"\x00")[0].decode("ascii", "ignore").strip()
     elif cmd == NOTIFY_MACHINE_INFO and len(payload) >= 35:
-        # Periodic status heartbeat. Byte offsets are the AUTHORITATIVE map from
-        # the official app's MachineInfoBleModel parser (hex-char offsets there,
-        # halved to bytes here) and the firmware builder FUN_00022d48:
+        # Status reply, sent once per handshake. Byte offsets are the
+        # AUTHORITATIVE map from the official app's MachineInfoBleModel parser
+        # (hex-char offsets there, halved to bytes here) and the firmware
+        # builder FUN_00022d48:
         #   0..12  serialNumber (ASCII)      29..32 areaAp (LE float, air pressure)
         #   13..18 model (ASCII)             33     waterEnough (0 low / 1 ok)
         #   19..28 theVersion (ASCII)        34     systemStatus
@@ -1208,7 +1209,7 @@ class XBloomBleClient:
         # Joins a frame the machine splits across two notifications.
         self._frames = NotificationAssembler()
         self._sleeping = False
-        # Resolved by _on_notify with the next RD_MachineInfo heartbeat, so
+        # Resolved by _on_notify with the RD_MachineInfo status reply, so
         # read_status_snapshot() can await a fresh status frame.
         self._snapshot_future: "asyncio.Future | None" = None
 
@@ -1324,7 +1325,7 @@ class XBloomBleClient:
         log.debug("BLE notify cmd=%d (%s)", cmd, decoded)
         self.note_reply(frame)
 
-        # Resolve a pending status-snapshot request on the next heartbeat.
+        # Resolve a pending status-snapshot request with the status reply.
         if cmd == NOTIFY_MACHINE_INFO and self._loop is not None:
             fut = self._snapshot_future
             if fut is not None and not fut.done():
@@ -1520,16 +1521,16 @@ class XBloomBleClient:
         return False
 
     async def read_status_snapshot(self, timeout: float = 3.0) -> dict | None:
-        """Wait for one RD_MachineInfo (40521) heartbeat and return its decode.
+        """Wait for one RD_MachineInfo (40521) status reply and return its decode.
 
-        The machine streams the heartbeat periodically the moment it's
-        connected; we subscribe to FFE2, nudge it with a handshake, and await
-        the next one. If ``on_event`` is wired (it is for every integration
-        connection now), the same heartbeat is also dispatched to the entities
+        The machine sends the status reply once in answer to each handshake
+        (8100), and at no other time; we subscribe to FFE2, send a handshake,
+        and await the reply. If ``on_event`` is wired (it is for every integration
+        connection now), the same status reply is also dispatched to the entities
         during the wait — so this both *returns* the snapshot (for an awaitable
         refresh) and *refreshes* the sensors as a side effect.
 
-        Returns the decoded dict, or None if no heartbeat arrived in time (e.g.
+        Returns the decoded dict, or None if no status reply arrived in time (e.g.
         FFE2 notify unavailable). Requires an open connection.
         """
         import asyncio
@@ -1538,13 +1539,13 @@ class XBloomBleClient:
             raise RuntimeError("read_status_snapshot called without a connection")
         self._loop = asyncio.get_running_loop()
         if not await self._ensure_notify():
-            return None  # no echo/notify stream — can't observe the heartbeat
+            return None  # no echo/notify stream — can't observe the status reply
         self._snapshot_future = self._loop.create_future()
         try:
-            # Kick the machine so it emits the heartbeat promptly. Confirmed and
-            # re-sent like any command: a machine asleep can miss the first
-            # frame, and a single unconfirmed nudge then left the refresh with
-            # nothing at all to read.
+            # The handshake is what makes the machine send the status reply.
+            # Confirmed and re-sent like any command: a machine asleep can miss
+            # the first frame, and a single unconfirmed handshake then left the
+            # refresh with nothing at all to read.
             try:
                 hs = _build_frame(CMD_HANDSHAKE, list(HANDSHAKE_DATA))
                 await self.write_confirmed("handshake", hs)
@@ -1556,7 +1557,7 @@ class XBloomBleClient:
                 return decoded
             except asyncio.TimeoutError:
                 log.warning(
-                    "BLE status snapshot: no heartbeat within %.1fs", timeout,
+                    "BLE status snapshot: no status reply within %.1fs", timeout,
                 )
                 return None
         finally:

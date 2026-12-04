@@ -95,7 +95,7 @@ class XBloomModeListener:
         self._idle_timeout_s = idle_timeout_s
         # Optional sync hook fired for EVERY decoded notification (before the
         # filter), so the caller can keep its status sensors/settings in
-        # sync with the machine's heartbeat during a held session — not just the
+        # sync with the machine's frames during a held session — not just the
         # filtered knob/weight events. Scheduled on the loop (bleak calls us on a
         # worker thread). Injected → this module stays host-agnostic.
         self._on_raw = on_raw
@@ -430,8 +430,8 @@ class XBloomModeListener:
         event = self._filter(decoded)
         if event is None:
             return
-        # Don't log heartbeat-driven scale weight events as "knob change"
-        # — that floods the log. Only log non-heartbeat events.
+        # Don't log the scale weight and water volume streams as "knob change"
+        # — that floods the log. Only log events outside those streams.
         if cmd not in (20501, 40523):
             _LOGGER.info(
                 "[%s mode] event cmd=%s → %s",

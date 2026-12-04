@@ -1,6 +1,7 @@
 """Tests for the RD_MachineInfo firmware/serial decode in ble.py.
 
-`decode_notification` parses the machine's periodic heartbeat. The identity
+`decode_notification` parses the machine's status reply, sent once per
+handshake. The identity
 strings (serial/model/firmware) sit at the front of the payload; their offsets
 are inferred from the Android MachineInfoBleModel, so the decoder validates each
 as printable ASCII and drops anything spurious. These tests lock that in.
@@ -117,8 +118,8 @@ def test_null_padded_fields_are_trimmed():
     assert out["fw_version"] == "V9.9"
 
 
-def test_full_heartbeat_app_confirmed_field_map():
-    # Full 63-byte heartbeat with the app-confirmed field map.
+def test_full_status_reply_app_confirmed_field_map():
+    # Full 63-byte status reply with the app-confirmed field map.
     out = ble.decode_notification(_frame(_machine_info_payload(
         length=63, water_feed=1, temp_unit=0, weight_unit=0,
         grind_raw=85, voltage=220, area_ap=95.5, ui_state=1, mode_easy=True,
@@ -133,7 +134,7 @@ def test_full_heartbeat_app_confirmed_field_map():
     assert out["mode"] == "auto"               # bytes 51-54 == 91327856
 
 
-def test_heartbeat_mode_pro_and_tank():
+def test_status_reply_mode_pro_and_tank():
     out = ble.decode_notification(_frame(_machine_info_payload(
         length=63, water_feed=0, temp_unit=1, weight_unit=2, mode_easy=False,
     )))
@@ -143,7 +144,7 @@ def test_heartbeat_mode_pro_and_tank():
     assert out["weight_unit"] == "oz"          # byte 41 = 2 (2=oz, app-confirmed)
 
 
-def test_heartbeat_new_fields_absent_in_short_payload():
+def test_status_reply_new_fields_absent_in_short_payload():
     # A 45-byte payload lacks mode (needs >=55); ui_state/units present (>=43).
     out = ble.decode_notification(_frame(_machine_info_payload(length=45)))
     assert "mode" not in out

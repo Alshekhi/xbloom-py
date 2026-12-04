@@ -268,7 +268,7 @@ def test_send_command_degrades_when_notify_unavailable():
 
 
 # --------------------------------------------------------------------------- #
-# read_status_snapshot (on-demand heartbeat capture)                          #
+# read_status_snapshot (on-demand status reply capture)                       #
 # --------------------------------------------------------------------------- #
 def _machine_info_frame() -> bytes:
     """A minimal RD_MachineInfo (40521) notification with a 63-byte payload."""
@@ -286,19 +286,19 @@ def _machine_info_frame() -> bytes:
     )
 
 
-def test_read_status_snapshot_returns_heartbeat():
+def test_read_status_snapshot_returns_status_reply():
     async def go():
         fake = FakeClient()
         c = _mk_client(fake)
         fake.notify_cb = c._on_notify
-        # When the handshake nudge is written, deliver a heartbeat frame.
+        # When the handshake is written, deliver the status reply.
         orig = fake.write_gatt_char
 
-        async def write_then_heartbeat(uuid, frame, response=False):
+        async def write_then_status_reply(uuid, frame, response=False):
             await orig(uuid, frame, response=response)
             if ble.frame_command_code(frame) == ble.CMD_HANDSHAKE:
                 fake.loop.call_soon(lambda: fake.notify_cb(None, _machine_info_frame()))
-        fake.write_gatt_char = write_then_heartbeat
+        fake.write_gatt_char = write_then_status_reply
 
         snap = await c.read_status_snapshot(timeout=1.0)
         assert snap is not None
@@ -337,7 +337,7 @@ def test_read_status_snapshot_resends_the_nudge_a_sleeping_machine_missed():
     asyncio.run(go())
 
 
-def test_read_status_snapshot_times_out_without_heartbeat():
+def test_read_status_snapshot_times_out_without_status_reply():
     async def go():
         fake = FakeClient(echo_codes=set())   # never delivers anything
         c = _mk_client(fake)
