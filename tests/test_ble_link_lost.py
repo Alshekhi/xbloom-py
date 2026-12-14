@@ -118,3 +118,71 @@ def test_two_status_reads_at_once_share_one_reply():
         assert a == b == {"cmd": ble.NOTIFY_MACHINE_INFO}
         assert sent == ["handshake"]
     asyncio.run(go())
+
+
+# A link can stay up while nothing comes over it: the proxy between Home
+# Assistant and the machine kept the connection after the frames stopped, and
+# a brew waited its whole window in silence. The machine sends its water total
+# about every 200 ms while a client holds it, so a long silence is a dead link.
+
+_WATER_FRAME = bytes.fromhex("5802074b9e10000000c100000000fd32")
+
+
+def test_a_silent_link_ends_the_wait_as_lost():
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    async def go():
+        c = _client_on_running_loop()
+        link = c._client = MagicMock(is_connected=True)
+        link.disconnect = AsyncMock()
+        c._reset_link_state()
+        with patch.object(ble, "LINK_SILENT_S", 0.05), \
+             patch.object(ble, "SILENCE_CHECK_S", 0.01):
+            assert await asyncio.wait_for(c.wait_for_completion(timeout=5.0), 1.0) is False
+        assert c.link_lost
+        link.disconnect.assert_awaited()
+    asyncio.run(go())
+
+
+def test_a_link_that_keeps_talking_is_waited_on_in_full():
+    from unittest.mock import patch
+
+    async def go():
+        c = _client_on_running_loop()
+        c._reset_link_state()
+
+        async def talk():
+            while True:
+                c._on_notify(None, _WATER_FRAME)
+                await asyncio.sleep(0.01)
+
+        talker = asyncio.ensure_future(talk())
+        try:
+            with patch.object(ble, "LINK_SILENT_S", 0.05), \
+                 patch.object(ble, "SILENCE_CHECK_S", 0.01):
+                assert await c.wait_for_completion(timeout=0.2) is False
+        finally:
+            talker.cancel()
+        assert not c.link_lost
+    asyncio.run(go())
+
+
+def test_a_silent_link_that_will_not_close_is_let_go():
+    from unittest.mock import MagicMock, patch
+
+    async def go():
+        c = _client_on_running_loop()
+        link = c._client = MagicMock(is_connected=True)
+
+        async def hang():
+            await asyncio.sleep(10)
+
+        link.disconnect = hang
+        c._reset_link_state()
+        with patch.object(ble, "LINK_SILENT_S", 0.05), \
+             patch.object(ble, "SILENCE_CHECK_S", 0.01), \
+             patch.object(ble, "SILENT_DISCONNECT_S", 0.05):
+            assert await asyncio.wait_for(c.wait_for_completion(timeout=5.0), 1.0) is False
+        assert c.link_lost
+        assert c._client is None
+    asyncio.run(go())

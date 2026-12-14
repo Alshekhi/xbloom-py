@@ -154,6 +154,39 @@ def test_a_session_that_can_no_longer_write_ends_itself():
     _run(test)
 
 
+
+# A session's link can stay up while nothing comes over it. While a brew runs
+# the machine sends its water total about every 200 ms, so the host asks the
+# session to treat a long silence as a lost link for as long as it needs that.
+
+def test_a_session_watching_for_silence_ends_when_the_link_goes_quiet():
+    async def test(listener, link, phases):
+        listener.watch_for_silence(0.05)
+        await _ended_with(phases, "connection_lost")
+        assert not listener.is_running
+    _run(test)
+
+
+def test_a_quiet_session_not_watching_for_silence_stays_up():
+    async def test(listener, link, phases):
+        await asyncio.sleep(0.15)
+        assert listener.is_running
+        assert not any(p == "failed" for p, _ in phases)
+    _run(test)
+
+
+def test_a_session_that_keeps_talking_stays_up_while_watched():
+    async def test(listener, link, phases):
+        listener.watch_for_silence(0.05)
+        for _ in range(15):
+            link.callback(None, bytes.fromhex("5802074b9e10000000c100000000fd32"))
+            await asyncio.sleep(0.01)
+        assert listener.is_running
+        listener.watch_for_silence(None)
+        await asyncio.sleep(0.1)
+        assert listener.is_running
+    _run(test)
+
 _RECIPE = {
     "name": "Test Recipe", "dose_g": 15, "grinder_size": 55, "rpm": 100, "cup_type": 3,
     "water_ratio": 16, "pours": [

@@ -113,6 +113,11 @@ class XBloomModeListener:
         self._task: asyncio.Task | None = None
         self._stop_evt = asyncio.Event()
         self._last_activity: float = 0.0
+        # Seconds of silence after which the hold loop takes the link as lost,
+        # or None while nobody asked (see watch_for_silence).
+        self._silent_link_s: float | None = None
+        # When the last notification of any kind arrived (time.monotonic).
+        self._last_frame_at: float = 0.0
 
     # ---- Public API ---------------------------------------------------- #
     @property
@@ -139,6 +144,17 @@ class XBloomModeListener:
             self._task = self._task_factory(coro, name)
         else:
             self._task = self._loop.create_task(coro)
+
+    def watch_for_silence(self, seconds: float | None) -> None:
+        """End the session when no notification arrives for `seconds`; None stops watching.
+
+        A link can stay up while nothing comes over it. A host that knows the
+        machine is meant to be talking — during a brew it sends its water total
+        about every 200 ms — asks for this while it needs it. An idle session
+        is not watched: whether a sleeping machine keeps sending is not known.
+        """
+        self._last_frame_at = time.monotonic()
+        self._silent_link_s = seconds
 
     async def stop(self) -> None:
         self._stop_evt.set()
@@ -390,6 +406,7 @@ class XBloomModeListener:
                     self.mode_name, summary,
                 )
                 self._last_activity = time.monotonic()
+                self._last_frame_at = self._last_activity
 
                 # Hold the connection — sleep in a tight loop so
                 # notifications keep flowing. Auto-stop after the
@@ -400,6 +417,10 @@ class XBloomModeListener:
                         self._client, "is_connected", True,
                     ):
                         self._link_lost = "disconnected"
+                    silent_s = self._silent_link_s
+                    if (self._link_lost is None and silent_s is not None
+                            and time.monotonic() - self._last_frame_at > silent_s):
+                        self._link_lost = f"no frame for {int(silent_s)}s"
                     if self._link_lost is not None:
                         # Another connection took the machine, or it went out
                         # of range. Looking alive until the idle timer would
@@ -436,6 +457,7 @@ class XBloomModeListener:
     # inside _run's `async with XBloomBleClient` block (see above).
 
     def _on_notify(self, _char, data: bytes) -> None:
+        self._last_frame_at = time.monotonic()
         # One notification can carry several frames; each is handled in order.
         for frame in self._frames.feed(bytes(data)):
             self._on_frame(frame)

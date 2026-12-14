@@ -783,6 +783,18 @@ ECHO_MAX_ATTEMPTS   = 3      # app resends until retryCount reaches 3 (3 sends)
 SETTLE_AFTER_ECHO_S = 0.1    # small margin after an echo before the next write
                              # (app fires within ~1-6 ms; we stay conservative)
 
+# A link that stays up while nothing comes over it is as gone as one that
+# dropped. While a client holds the machine it pushes its water total (40523)
+# about every 200 ms, idle included; healthy brews have not gone 3 s without a
+# frame. A link through a Bluetooth proxy has kept its connection for minutes
+# after the frames stopped (2026-12-14), so a wait for a brew's end treats this
+# much silence as the link lost.
+LINK_SILENT_S = 15.0
+# How often a wait looks at how long the link has been silent.
+SILENCE_CHECK_S = 1.0
+# The longest a silent link is given to close: a wedged proxy may never answer.
+SILENT_DISCONNECT_S = 10.0
+
 
 def frame_command_code(frame: bytes) -> int | None:
     """Return the command code (LE uint16) carried by a built FFE1 frame.
@@ -1206,6 +1218,9 @@ class XBloomBleClient:
         # Set when the link drops (bleak's disconnect callback): nothing more
         # can be heard on it, so a wait for ENJOY ends then.
         self._link_lost = asyncio.Event()
+        # When the last notification arrived (time.monotonic), so a wait can
+        # tell a link that went silent while still claiming to be up.
+        self._last_frame_at = 0.0
         self._loop: asyncio.AbstractEventLoop | None = None
 
         # Send-and-confirm state. `_notify_active` is set True in brew() once
@@ -1231,7 +1246,10 @@ class XBloomBleClient:
 
     def _reset_link_state(self) -> None:
         """A new connection starts with its link up."""
+        import time
+
         self._link_lost.clear()
+        self._last_frame_at = time.monotonic()
 
     def _on_disconnected(self, client: object) -> None:
         """bleak's disconnect callback: the link is gone, by either side."""
@@ -1325,7 +1343,10 @@ class XBloomBleClient:
         # Raw notification hex — lets us characterise reply/NACK layouts after
         # the fact (e.g. the status/error byte a rejected recipe carries).
         # Zero-risk: log only. bleak hands us a bytearray; hex() it verbatim.
+        import time
+
         raw = bytes(data)
+        self._last_frame_at = time.monotonic()
         log.debug("BLE raw notify frame: %s", raw.hex())
         for frame in self._frames.feed(raw):
             self._on_frame(frame)
@@ -1697,20 +1718,49 @@ class XBloomBleClient:
             await asyncio.sleep(2)
             return False
 
+        import time
+
         if self._enjoy.is_set():
             return True
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
         enjoy = asyncio.ensure_future(self._enjoy.wait())
         lost = asyncio.ensure_future(self._link_lost.wait())
+        silent = False
         try:
-            done, _ = await asyncio.wait({enjoy, lost}, timeout=timeout,
-                                         return_when=asyncio.FIRST_COMPLETED)
+            while True:
+                left = deadline - loop.time()
+                if left <= 0:
+                    break
+                done, _ = await asyncio.wait({enjoy, lost}, timeout=min(left, SILENCE_CHECK_S),
+                                             return_when=asyncio.FIRST_COMPLETED)
+                if done:
+                    break
+                quiet = time.monotonic() - self._last_frame_at
+                if quiet > LINK_SILENT_S:
+                    log.warning(
+                        "no frame from %s for %ds — treating the link as lost",
+                        self._name, int(quiet),
+                    )
+                    silent = True
+                    self._link_lost.set()
+                    break
         finally:
             for task in (enjoy, lost):
                 if not task.done():
                     task.cancel()
         if self._enjoy.is_set():
             return True
-        if lost in done:
+        if silent:
+            # Let go of the link: a proxy holding it keeps the machine from
+            # being reached again on a new one.
+            try:
+                await asyncio.wait_for(self.disconnect(), SILENT_DISCONNECT_S)
+            except Exception as err:  # noqa: BLE001 — the link is given up either way
+                log.debug("BLE disconnect from a silent link failed: %r", err)
+                self._client = None
+            return False
+        if self._link_lost.is_set():
             log.warning("BLE link dropped before the brew's end was heard")
             return False
         log.warning("brew did not complete within %ds — disconnecting anyway", timeout)
