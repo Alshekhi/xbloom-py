@@ -40,7 +40,7 @@ from typing import Any, Awaitable, Callable, Coroutine
 
 from .ble import (
     CMD_EXECUTE, CMD_HANDSHAKE, FFE1_UUID, FFE2_UUID, HANDSHAKE_DATA, SETTLE_AFTER_ECHO_S,
-    CommandRefused, CommandUnanswered, _build_frame, build_brew_frames,
+    CommandRefused, CommandUnanswered, NotTheMachine, _build_frame, build_brew_frames,
     NOTIFY_MACHINE_INFO, NotificationAssembler, decode_notification, packet_handshake,
 )
 
@@ -85,6 +85,7 @@ class XBloomModeListener:
         task_factory: TaskFactory | None = None,
         idle_timeout_s: float = IDLE_TIMEOUT_SEC,
         on_raw: Callable[[dict], None] | None = None,
+        on_wrong_device: Callable[[str], None] | None = None,
     ) -> None:
         self._resolve_device = ble_device_resolver
         # Answered by the next status reply (read_status_snapshot).
@@ -101,6 +102,9 @@ class XBloomModeListener:
         # filtered knob/weight events. Scheduled on the loop (bleak calls us on a
         # worker thread). Injected → this module stays host-agnostic.
         self._on_raw = on_raw
+        # Told the address when a connect lands on a device that is not the
+        # machine (see XBloomBleClient).
+        self._on_wrong_device = on_wrong_device
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._client = None       # bleak.BleakClient | None
@@ -337,7 +341,7 @@ class XBloomModeListener:
         )
 
         try:
-            ble = XBloomBleClient(device)
+            ble = XBloomBleClient(device, on_wrong_device=self._on_wrong_device)
             async with ble:
                 slow_handle.cancel()
                 self._client = ble._client  # noqa: SLF001
@@ -521,6 +525,8 @@ class XBloomModeListener:
     @staticmethod
     def _classify_connect_error(err: Exception) -> str:
         """Map raw BLE exception text to a simplified user-facing reason."""
+        if isinstance(err, NotTheMachine):
+            return "machine_not_found"
         msg = str(err).lower()
         if "not found" in msg or "no devices" in msg or "not discovered" in msg:
             return "machine_not_found"

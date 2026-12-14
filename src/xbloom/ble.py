@@ -836,6 +836,19 @@ class CommandRefused(Exception):
         self.reason = reason
 
 
+class NotTheMachine(RuntimeError):
+    """The device connected to has none of the machine's characteristics.
+
+    A Bluetooth proxy can attach the machine's advertised name to a
+    neighbouring device's address; a link to that address comes up on the
+    neighbour. ``address`` is the address that was connected to.
+    """
+
+    def __init__(self, address: str) -> None:
+        super().__init__(f"{address} has no xBloom service — not the machine")
+        self.address = address
+
+
 class CommandUnanswered(Exception):
     """A brew step got no reply, so whether the machine took it is unknown."""
 
@@ -1181,6 +1194,7 @@ class XBloomBleClient:
         *,
         timeout: float = 15.0,
         on_event: Callable[[dict], Awaitable[None]] | None = None,
+        on_wrong_device: Callable[[str], None] | None = None,
     ) -> None:
         """Connect-on-demand BLE client.
 
@@ -1196,6 +1210,10 @@ class XBloomBleClient:
                 notification arriving on FFE2. The argument is the dict
                 returned by `decode_notification` — at minimum
                 `{"cmd": int, ...}`. Callback runs on the asyncio event loop.
+            on_wrong_device: Optional callback(address) when a connect lands
+                on a device without the machine's characteristics, before
+                :class:`NotTheMachine` is raised — so a host can stop using
+                an address that turned out to be someone else's.
         """
         import asyncio
 
@@ -1213,6 +1231,7 @@ class XBloomBleClient:
             )
         self._timeout = timeout
         self._on_event = on_event
+        self._on_wrong_device = on_wrong_device
         self._client = None  # bleak.BleakClient set on connect
         self._enjoy = asyncio.Event()
         # Set when the link drops (bleak's disconnect callback): nothing more
@@ -1320,7 +1339,28 @@ class XBloomBleClient:
         self._reset_link_state()
         if not self._client.is_connected:
             raise RuntimeError(f"BLE connect to {self._name} returned but is_connected=False")
+        if not self._has_machine_service():
+            address = getattr(device, "address", None) or self._name
+            log.warning("BLE device at %s is not the machine: no FFE2 characteristic", address)
+            try:
+                await self.disconnect()
+            except Exception as err:  # noqa: BLE001 — refused either way
+                log.debug("BLE disconnect from %s failed: %r", address, err)
+                self._client = None
+            if self._on_wrong_device is not None:
+                self._on_wrong_device(address)
+            raise NotTheMachine(address)
         log.debug("BLE connected to %s (verified)", self._name)
+
+    def _has_machine_service(self) -> bool:
+        """False only when the link's services are known and lack FFE2."""
+        services = getattr(self._client, "services", None)
+        if services is None:
+            return True
+        try:
+            return services.get_characteristic(FFE2_UUID) is not None
+        except Exception:  # noqa: BLE001 — services not discovered: nothing to judge
+            return True
 
     async def disconnect(self) -> None:
         if self._client and self._client.is_connected:
