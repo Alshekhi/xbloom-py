@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.7.0 — 2026-12-15
+
+A brew's link that drops or goes silent is noticed, a device that is not the
+machine is refused, and the machine's own settings report is read.
+
+- **A dropped link ends the wait.** `XBloomBleClient` takes bleak's disconnect
+  callback: `wait_for_completion` returns as soon as the link drops instead of
+  waiting out its window, and `link_lost` says so. A drop inside the connect's
+  own retries, or a late callback from an earlier link, is not counted.
+- **A silent link counts as lost.** The machine sends its water total about
+  every 200 ms while a client holds it, but a link through a Bluetooth proxy
+  can stay up after the frames stop. `wait_for_completion` now treats
+  `LINK_SILENT_S` (15 s) without a frame as a lost link and lets go of it. A
+  held session does the same while its host calls `watch_for_silence(seconds)`.
+- **A device that is not the machine is refused.** A connect that lands on a
+  device without the machine's FFE2 characteristic calls `on_wrong_device`
+  with its address and raises `NotTheMachine`, so a host can stop using an
+  address a Bluetooth proxy attached the machine's name to. A held session
+  reports it as `machine_not_found`.
+- **Status over a held session.** `packet_handshake()` builds the 8100 frame,
+  and `XBloomModeListener.read_status_snapshot()` returns the status reply over
+  the held link. Overlapping reads share one reply.
+- **Frames after a lost continuation are kept.** When the rest of a split
+  frame never arrives, the complete frames behind it are no longer dropped
+  with it.
+- **The settings report.** `RD_UNIT_CHANGE` (8015), sent when settings are
+  left in the machine's own menu, decodes to `weight_unit`, `temp_unit` and
+  `water_source`, named as in the status reply. `RD_ErrorLackOfWater` (40522)
+  reads its full value and reports nothing for a value it does not recognise.
+  Contributed in [#1](https://github.com/Alshekhi/xbloom-py/pull/1).
+- `RD_MachineInfo` (40521) is described as the status reply it is: sent once
+  per handshake, never periodically.
+
 ## 0.6.1 — 2026-11-26
 
 - **Bypass values survive a save with bypass off.** `recipe_to_cloud_body`
