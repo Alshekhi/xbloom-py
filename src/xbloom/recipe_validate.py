@@ -205,17 +205,15 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
     if isinstance(pours, list):
         for i, p in enumerate(pours):
             if not isinstance(p, dict):
+                if tea:
+                    errors[f"pours.{i}"] = "pour_invalid"
                 continue
             if not spec.brew_temp_is_settable(p.get("temperature_c")):
                 errors[f"pours.{i}.temperature_c"] = "temp_out_of_range"
             if not spec.field("pour_flow_rate").contains(p.get("flow_rate")):
                 errors[f"pours.{i}.flow_rate"] = "flow_out_of_range"
             ps = p.get("pause_s")
-            if (
-                not isinstance(ps, int)
-                or isinstance(ps, bool)
-                or not pause_rng.contains(ps)
-            ):
+            if not isinstance(ps, int) or not pause_rng.contains(ps):
                 errors[f"pours.{i}.pause_s"] = "pause_out_of_range"
             if p.get("pattern") not in spec.VALID_PATTERN_APIS:
                 errors[f"pours.{i}.pattern"] = "pattern_invalid"

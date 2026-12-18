@@ -194,11 +194,12 @@ def _gate_consistent_volumes(
 
 
 # A ratio byte is tenths, so one byte carries at most 25.5 x the dose.
-_MAX_WIRE_RATIO = 25.5
+_MAX_WIRE_RATIO = 0xFF / 10
+# How far `tea_wire_dose` searches; the 8102 frame carries the dose in a byte.
 _MAX_WIRE_DOSE = 0xFF
 
 
-def tea_wire_dose(volumes: list[int], dose_g: float) -> int | None:
+def tea_wire_dose(volumes: list[float], dose_g: float) -> int | None:
     """Smallest whole dose >= `dose_g` that sends a tea's volumes unchanged.
 
     A tea's water is set per pour, not by dose x ratio, so the gate in
@@ -217,10 +218,10 @@ def tea_wire_dose(volumes: list[int], dose_g: float) -> int | None:
 def _wire_recipe(recipe: dict) -> dict:
     """The recipe as the machine must get it: a tea pours with the grinder
     off and a dose that keeps its water. Other recipes pass through."""
-    if int(recipe.get("cup_type", 3)) != spec.TEA_CUP_API:
+    if recipe.get("cup_type") != spec.TEA_CUP_API:
         return recipe
-    volumes = [int(p["volume_ml"]) for p in recipe.get("pours") or []]
-    dose = tea_wire_dose(volumes, float(recipe.get("dose_g", 0) or 0))
+    volumes = [float(p.get("volume_ml", 0) or 0) for p in recipe.get("pours") or []]
+    dose = tea_wire_dose(volumes, float(recipe.get("dose_g") or 0))
     if dose is None:
         raise ValueError(f"tea volumes {volumes} cannot be sent")
     return {
@@ -387,6 +388,9 @@ def build_brew_frames(recipe: dict) -> list[bytes]:
 
     A tea (cup_type 4) is sent with the grinder off and its dose raised so
     its pour volumes reach the machine unchanged (see `tea_wire_dose`).
+
+    Raises:
+        ValueError: a tea whose volumes no dose can carry unchanged.
 
     Returns 6 frames in send order:
         1. Handshake (8100, [185, 1])
@@ -717,6 +721,9 @@ def packet_slot_write(
         scale_on: whether the slot should activate the scale at brew time
 
     A tea is written the way `build_brew_frames` sends it.
+
+    Raises:
+        ValueError: a tea whose volumes no dose can carry unchanged.
     """
     recipe = _wire_recipe(recipe)
     grinder_size = int(float(recipe.get("grinder_size", 0)))
@@ -1745,6 +1752,8 @@ class XBloomBleClient:
         :class:`CommandUnanswered` when a step gets no reply or replies cannot
         be read at all. Either way EXECUTE is never sent: executing on top of a
         recipe the machine did not take grinds at whatever size it last held.
+        Raises :class:`ValueError` before sending anything for a tea whose
+        volumes no dose can carry unchanged.
         """
         import asyncio
 

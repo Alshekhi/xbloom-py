@@ -65,6 +65,7 @@ CASES = [
     ("temp 99 rejected (above BP)", with_pour(0, temperature_c=99), {"pours.0.temperature_c"}),
     ("flow out of range", with_pour(1, flow_rate=5.0), {"pours.1.flow_rate"}),
     ("pause float rejected", with_pour(2, pause_s=5.5), {"pours.2.pause_s"}),
+    ("pause 60 rejected (coffee stops at 59)", with_pour(2, pause_s=60), {"pours.2.pause_s"}),
     ("pattern 0 invalid (API is 1-3)", with_pour(0, pattern=0), {"pours.0.pattern"}),
     ("volume sum mismatch", with_pour(0, volume_ml=10), {"pours"}),
     ("name required", mut(name="  "), {"name"}),

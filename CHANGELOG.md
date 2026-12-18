@@ -10,6 +10,9 @@ insert with its own water.
   a pause may run to `spec.TEA_POUR_PAUSE_S` (120 s) to steep the leaves. A
   tea whose water no dose can carry gets `tea_water_not_encodable` on
   `pours`. `spec.TEA_CUP_API` is the tea's cup type.
+- **`recipe_build.build` builds a tea by the tea rules.** Its water is the
+  pours it is given, rounded to whole ml, with no ratio, grinder or bloom
+  defaults; a tea without pours gets `tea_pours_missing` on `pours`.
 - **`build_brew_frames` and `packet_slot_write` send a tea with the grinder
   off and its full water.** The firmware ties the pour volumes to dose x
   ratio, which scaled a tea's water down to its few grams of leaves. The dose

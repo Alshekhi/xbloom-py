@@ -377,7 +377,9 @@ def test_build_falls_back_to_spiral_for_an_unknown_pattern_and_reports_it() -> N
 
 # ── cup type ───────────────────────────────────────────────────────────────
 def test_build_accepts_a_cup_type_by_label() -> None:
-    res = recipe_build.build(_minimal(cup_type="Tea", dose_g=3.0))
+    res = recipe_build.build(_minimal(cup_type="Tea", dose_g=3.0,
+                                      pours=[{"volume_ml": 150}]))
+    assert res.ok, res.errors
     assert res.recipe["cup_type"] == spec.CUP_LABEL_TO_API["Tea"]
 
 
