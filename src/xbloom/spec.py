@@ -119,6 +119,17 @@ DEFAULT_CUP_LABEL = "Omni dripper"
 
 
 # --------------------------------------------------------------------------- #
+# Tea — hot water through the tea insert, grinder off. A tea's water is set   #
+# per pour, so the coffee rules (ratio, total = dose x ratio, grind, rpm) do  #
+# not apply; its pauses steep the leaves and run past coffee's 59 s.          #
+# --------------------------------------------------------------------------- #
+TEA_CUP_API = CUP_LABEL_TO_API["Tea"]
+# Up to 120 s per pour, as the Home Assistant integration's tea rules allowed;
+# the machine has not been tried past coffee's 59 s.
+TEA_POUR_PAUSE_S = NumRange(0, 120, 1, 0, "s")
+
+
+# --------------------------------------------------------------------------- #
 # Ratio grid — grandWater denominator N of "1:N". One rule for all cups.       #
 # --------------------------------------------------------------------------- #
 RATIO_DENOM = NumRange(min=5.0, max=25.0, step=0.5, default=16.0)

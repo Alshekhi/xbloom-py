@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from . import spec
+from .ble import recipe_as_sent
 # Re-exported so existing importers keep working;
 # the canonical definition lives in spec.
 from .spec import VOLUME_TOLERANCE_ML
@@ -178,6 +179,13 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
     ):
         errors["grinder_speed_rpm"] = "rpm_out_of_range"
 
+    # A tea's water is set per pour and it is not ground: no ratio, grind or rpm.
+    tea = cup_type == spec.TEA_CUP_API
+    if tea:
+        denom = None
+        for key in ("ratio", "grind_size", "grinder_speed_rpm"):
+            errors.pop(key, None)
+
     # cup_type ∈ valid set
     if cup_type not in spec.VALID_CUP_TYPES:
         errors["cup_type"] = "cup_type_invalid"
@@ -198,6 +206,8 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
     if isinstance(pours, list):
         for i, p in enumerate(pours):
             if not isinstance(p, dict):
+                if tea:
+                    errors[f"pours.{i}"] = "pour_invalid"
                 continue
             if not spec.brew_temp_is_settable(p.get("temperature_c")):
                 errors[f"pours.{i}.temperature_c"] = "temp_out_of_range"
@@ -207,11 +217,16 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
             if (
                 not isinstance(ps, int)
                 or isinstance(ps, bool)
-                or not spec.field("pour_pause_s").contains(ps)
+                or not (spec.TEA_POUR_PAUSE_S if tea else spec.field("pour_pause_s")).contains(ps)
             ):
                 errors[f"pours.{i}.pause_s"] = "pause_out_of_range"
             if p.get("pattern") not in spec.VALID_PATTERN_APIS:
                 errors[f"pours.{i}.pattern"] = "pattern_invalid"
+            if tea and not spec.field("pour_volume_ml").contains(p.get("volume_ml")):
+                errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
+
+    if tea and not errors and recipe_as_sent(recipe) is None:
+        errors["pours"] = "tea_water_not_encodable"
 
     # sum-of-volumes (skip if ratio invalid or pours missing)
     if (

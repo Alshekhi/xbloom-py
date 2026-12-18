@@ -18,7 +18,7 @@ the grid `spec` defines, records what it changed in plain language, and hands
 the result to `validate_recipe`.
 
 The split matters. `spec` says what the *machine* accepts; a pour may pause
-for 0-59 seconds and the validator enforces exactly that. The ten-second
+for 0-59 seconds (a tea up to 120) and the validator enforces exactly that. The ten-second
 pause floor, the sixty-second bloom window and the 3.0 ml/s flow rate are
 *brewing preferences* — they shape defaults and snapping in `build`, and are
 deliberately absent from the validator, which would otherwise reject recipes
@@ -257,14 +257,14 @@ def _resolve_pattern(raw: Any, index: int, adj: _Adjustments) -> int:
 
 def _resolve_pause(
     raw: Any, index: int, volume_ml: float, *,
-    apply_brew_defaults: bool, adj: _Adjustments,
+    apply_brew_defaults: bool, adj: _Adjustments, tea: bool = False,
 ) -> int:
     """Snap a pause, or supply the default one when none was asked for.
 
     A pause the caller did not specify is a default, so it is not reported as
     an adjustment; one they did specify and that had to move is.
     """
-    rng = spec.field("pour_pause_s")
+    rng = spec.TEA_POUR_PAUSE_S if tea else spec.field("pour_pause_s")
     supplied = _num(raw)
     if supplied is None:
         if not apply_brew_defaults:
@@ -308,7 +308,12 @@ def build(
 
     cup_label = _resolve_cup(fields.get("cup_type"), adj)
     cup_api = spec.CUP_LABEL_TO_API[cup_label]
-    ratio_str = _resolve_ratio(fields.get("ratio"), adj)
+    tea = cup_api == spec.TEA_CUP_API
+    raw_ratio = fields.get("ratio")
+    if tea and raw_ratio in (None, ""):
+        # A tea needs no ratio; this one only fills pours it was not given.
+        raw_ratio = spec.RATIO_DENOM.default
+    ratio_str = _resolve_ratio(raw_ratio, adj)
 
     dose_rng = spec.CUP_DOSE[cup_api]
     dose_raw = _num(fields.get("dose_g"))
@@ -404,6 +409,9 @@ def build(
 
     # Volumes: keep the caller's shape, move the total onto dose x ratio.
     before = [p["volume_ml"] for p in pours]
+    if tea:
+        # A tea's water is the pours it was given, not dose x ratio.
+        total_ml = round(sum(before), 1)
     pours = redistribute_pours(pours, total_ml=total_ml, pour_count=pour_count)
     if [p["volume_ml"] for p in pours] != before:
         adj.note(f"pour volumes rescaled to {_fmt(total_ml)}ml total")
@@ -414,10 +422,12 @@ def build(
         raw_pause = supplied.get("pause_s") if isinstance(supplied, dict) else None
         pour["pause_s"] = _resolve_pause(
             raw_pause, i, pour["volume_ml"],
-            apply_brew_defaults=apply_brew_defaults, adj=adj,
+            apply_brew_defaults=apply_brew_defaults, adj=adj, tea=tea,
         )
         pour["id"] = i
 
     recipe = assemble(draft, pours, recipe_id=fields.get("id"))
+    if tea:
+        recipe.update(water_ratio=total_ml, grinder_size_enabled=2)
     errors = validate_recipe(recipe)
     return BuildResult(not errors, recipe, adj.lines, errors)
