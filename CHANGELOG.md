@@ -2,12 +2,12 @@
 
 ## Unreleased
 
-- **A tea (cup type 4) is checked by the tea rules.** `validate_recipe` and
-  `recipe_build.build` skip ratio, grind and rpm for it, take its water from
-  its pours, allow pauses up to `spec.TEA_POUR_PAUSE_S` (120 s, the Home
-  Assistant integration's tea rule; the machine is untried past 59 s), and
-  refuse a tea longer than `spec.TEA_MAX_BREW_S` (`tea_brew_too_long`) or
-  whose water no dose can carry (`tea_water_not_encodable`).
+- **A tea (cup type 4) is checked by the tea rules.** `validate_recipe`
+  skips ratio, grind and rpm for it, wants each pour above 0 ml, allows
+  pauses up to `spec.TEA_POUR_PAUSE_S` (120 s, the Home Assistant
+  integration's tea rule; the machine is untried past 59 s), and refuses a
+  tea whose water no dose can carry (`tea_water_not_encodable`).
+  `recipe_build.build` keeps a tea's pours as its water, with the grinder off.
 - **A tea is sent with the grinder off and all its water.**
   `build_brew_frames` and `packet_slot_write` raise its dose until the
   firmware's dose x ratio gate keeps every pour (`ble.recipe_as_sent`), and

@@ -309,8 +309,7 @@ def build(
     cup_label = _resolve_cup(fields.get("cup_type"), adj)
     cup_api = spec.CUP_LABEL_TO_API[cup_label]
     tea = cup_api == spec.TEA_CUP_API
-    # A tea ignores a ratio; one is still needed to fill pours it was not given.
-    ratio_str = _resolve_ratio(spec.RATIO_DENOM.default if tea else fields.get("ratio"), adj)
+    ratio_str = _resolve_ratio(fields.get("ratio"), adj)
 
     dose_rng = spec.CUP_DOSE[cup_api]
     dose_raw = _num(fields.get("dose_g"))
@@ -419,13 +418,12 @@ def build(
         raw_pause = supplied.get("pause_s") if isinstance(supplied, dict) else None
         pour["pause_s"] = _resolve_pause(
             raw_pause, i, pour["volume_ml"],
-            apply_brew_defaults=apply_brew_defaults and not tea, adj=adj, tea=tea,
+            apply_brew_defaults=apply_brew_defaults, adj=adj, tea=tea,
         )
         pour["id"] = i
 
     recipe = assemble(draft, pours, recipe_id=fields.get("id"))
     if tea:
-        del recipe["ratio"]
         recipe.update(water_ratio=total_ml, grinder_size_enabled=2)
     errors = validate_recipe(recipe)
     return BuildResult(not errors, recipe, adj.lines, errors)

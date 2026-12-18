@@ -26,7 +26,6 @@ TEA = {
 UNENCODABLE = TEA | {"pour_count": 4, "pours": [
     {**_POUR, "volume_ml": v, "pause_s": 0} for v in (240, 240, 239, 138)
 ]}
-TOO_LONG = TEA | {"pour_count": 5, "pours": [{**_POUR, "volume_ml": 40, "pause_s": 110}] * 5}
 
 
 def with_pour(idx, **over):
@@ -53,7 +52,6 @@ def with_pour(idx, **over):
         (TEA | {"name": ""}, {"name": "name_required"}),
         (TEA | {"pour_count": 1, "pours": ["x"]}, {"pours.0": "pour_invalid"}),
         (UNENCODABLE, {"pours": "tea_water_not_encodable"}),
-        (TOO_LONG, {"pours": "tea_brew_too_long"}),
     ],
 )
 def test_validate_tea(recipe, expect):
@@ -108,13 +106,6 @@ def test_a_tea_with_part_ml_pours_sends_all_its_water():
     assert _gate_holds(ratio_byte, sent["dose_g"], 45)
 
 
-@pytest.mark.parametrize("extra", [{}, {"ratio": "1:34"}])
-def test_a_tea_is_stored_with_its_ratio_as_given_and_the_grinder_off(extra):
-    out = rv.normalize_recipe(TEA | {"water_ratio": 250.0, "grinder_size_enabled": 1, **extra})
-    assert out.get("ratio") == extra.get("ratio")
-    assert (out["grinder_size_enabled"], out["bypass_water_enabled"]) == (2, 2)
-
-
 def test_build_makes_a_tea_by_the_tea_rules():
     res = recipe_build.build({
         "name": "Sencha", "cup_type": "Tea", "dose_g": 2.5, "ratio": "1:20",
@@ -122,8 +113,8 @@ def test_build_makes_a_tea_by_the_tea_rules():
                   {"volume_ml": 70, "temperature_c": 80}],
     })
     assert res.ok, res.errors
-    assert [(p["volume_ml"], p["pause_s"]) for p in res.recipe["pours"]] == [(100.5, 120), (70, 0)]
-    assert "ratio" not in res.recipe
+    assert [(p["volume_ml"], p["pause_s"]) for p in res.recipe["pours"]] == [
+        (100.5, 120), (70, recipe_build.DEFAULT_POUR_PAUSE_S)]
     assert (res.recipe["grinder_size_enabled"], res.recipe["water_ratio"]) == (2, 170.5)
 
 

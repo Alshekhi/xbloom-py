@@ -121,17 +121,14 @@ def normalize_recipe(recipe: dict) -> dict:
     Fills `ratio` (from an existing value, else inferred from the ambiguous
     grandWater), and mirrors the API's `grinder_size`/`rpm` onto the
     `grind_size`/`grinder_speed_rpm` names. Already-normalised recipes pass
-    through with only their ratio snapped to the 0.5 grid. A tea keeps its
-    ratio as it is and gets its grinder and bypass off. Never mutates the input.
+    through with only their ratio snapped to the 0.5 grid. Never mutates the
+    input.
     """
     if not isinstance(recipe, dict):
         return recipe
     out = dict(recipe)
     raw_ratio = recipe.get("ratio")
-    if recipe.get("cup_type") == spec.TEA_CUP_API:
-        # A tea's water is set per pour, and it pours through the tea insert.
-        out.update(grinder_size_enabled=2, bypass_water_enabled=2)
-    elif raw_ratio in (None, ""):
+    if raw_ratio in (None, ""):
         # Absent (share-URL import) — infer from the ambiguous grandWater.
         out["ratio"] = guess_ratio(recipe)
     else:
@@ -229,12 +226,8 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
             if tea and not (spec.field("pour_volume_ml").contains(vol) and vol > 0):
                 errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
 
-    if tea and not errors and isinstance(pours, list):
-        steeps = sum(p["pause_s"] + p["volume_ml"] / p["flow_rate"] for p in pours)
-        if steeps > spec.TEA_MAX_BREW_S:
-            errors["pours"] = "tea_brew_too_long"
-        elif recipe_as_sent(recipe) is None:
-            errors["pours"] = "tea_water_not_encodable"
+    if tea and not errors and recipe_as_sent(recipe) is None:
+        errors["pours"] = "tea_water_not_encodable"
 
     # sum-of-volumes (skip if ratio invalid or pours missing)
     if (
