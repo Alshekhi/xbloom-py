@@ -274,7 +274,7 @@ class XBloomModeListener:
         the second, once the cup is placed, so the start is one round trip.
         A recipe sent over one already prepared replaces it, as in the app.
         Raises :class:`ValueError` before sending anything for a tea whose
-        volumes no dose can carry unchanged.
+        water no dose can carry.
         """
         frames = build_brew_frames(recipe)[1:4]
         for name, frame in zip(("bypass+dose", "set_cup", "recipe"), frames):

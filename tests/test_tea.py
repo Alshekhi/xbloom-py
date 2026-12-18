@@ -1,10 +1,9 @@
 """Tea (cup_type 4): water through the tea insert, grinder off.
 
 A tea's water is set per pour, so the coffee rules (ratio, total = dose x
-ratio, grind, rpm) do not apply, and the blob must carry its volumes
-unchanged even though the firmware gate ties them to the dose.
+ratio, grind, rpm) do not apply, and the blob must carry all of its water
+even though the firmware gate ties it to the dose.
 """
-from __future__ import annotations
 
 import copy
 
@@ -43,7 +42,7 @@ def with_pour(idx, **over):
         (with_pour(0, pause_s=121), {"pours.0.pause_s": "pause_out_of_range"}),
         (with_pour(0, pause_s=60.5), {"pours.0.pause_s": "pause_out_of_range"}),
         (with_pour(1, volume_ml=0), {"pours.1.volume_ml": "volume_out_of_range"}),
-        (with_pour(1, volume_ml=100.5), {"pours.1.volume_ml": "volume_out_of_range"}),
+        (with_pour(1, volume_ml=100.5), {}),
         (with_pour(1, volume_ml=241), {"pours.1.volume_ml": "volume_out_of_range"}),
         (with_pour(1, volume_ml="100"), {"pours.1.volume_ml": "volume_out_of_range"}),
         (with_pour(2, temperature_c=30), {"pours.2.temperature_c": "temp_out_of_range"}),
@@ -107,6 +106,38 @@ def test_a_tea_ignores_grinder_settings_left_on_the_recipe():
     assert ble.packet_slot_write(0, leftover) == ble.packet_slot_write(0, TEA)
 
 
+def test_a_tea_with_part_ml_pours_sends_all_its_water():
+    tea = TEA | {"pour_count": 2, "pours": [
+        {**_POUR, "volume_ml": 22.5, "pause_s": 0}, {**_POUR, "volume_ml": 22.5, "pause_s": 0},
+    ]}
+    sent = ble.recipe_as_sent(tea)
+    assert rv.validate_recipe(tea) == {}
+    int_vols, ratio_byte = ble._gate_consistent_volumes([22.5, 22.5], sent["dose_g"])
+    assert sum(int_vols) == 45
+    assert _gate_holds(ratio_byte, sent["dose_g"], 45)
+
+
+def test_a_negative_tea_pour_is_sent_as_none():
+    tea = TEA | {"pour_count": 2, "pours": [
+        {**_POUR, "volume_ml": 100, "pause_s": 0}, {**_POUR, "volume_ml": -50, "pause_s": 0},
+    ]}
+    sent = ble.recipe_as_sent(tea)
+    assert ble._gate_consistent_volumes([100.0, 0.0], sent["dose_g"])[0] == [100, 0]
+
+
+@pytest.mark.parametrize("extra", [{}, {"ratio": "1:34"}])
+def test_a_tea_keeps_no_ratio_when_normalised(extra):
+    assert "ratio" not in rv.normalize_recipe(TEA | {"water_ratio": 250.0, **extra})
+
+
+def test_build_snaps_a_tea_pour_onto_the_machine_range():
+    res = recipe_build.build({"name": "Sencha", "cup_type": "Tea",
+                              "pours": [{"volume_ml": 250, "temperature_c": 80}]})
+    assert res.ok, res.errors
+    assert res.recipe["pours"][0]["volume_ml"] == 240
+    assert res.adjustments == ["pour 1 volume 250ml → 240ml"]
+
+
 def test_a_tea_slot_is_written_with_the_grinder_off():
     wire = ble.tea_wire_dose([100, 100, 50], 3.0)
     blob = ble.encode_recipe_blob(TEA["pours"], grinder_size=0, dose_g=wire, rpm=0)
@@ -129,7 +160,9 @@ def test_build_makes_a_tea_by_the_tea_rules():
     assert "ratio" not in res.recipe
     assert (res.recipe["grinder_size_enabled"], res.recipe["grind_size"]) == (2, 0)
     assert res.recipe["water_ratio"] == 170.0
-    assert res.adjustments == ["pour 1 volume 100.4ml → 100ml"]
+    assert res.adjustments == [
+        "ratio, grind_size not used for a tea", "pour 1 volume 100.4ml → 100ml",
+    ]
 
 
 def test_build_refuses_a_tea_without_pours():

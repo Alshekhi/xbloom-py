@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 from . import spec
-from .ble import tea_wire_dose
+from .ble import recipe_as_sent
 # Re-exported so existing importers keep working;
 # the canonical definition lives in spec.
 from .spec import VOLUME_TOLERANCE_ML
@@ -121,14 +121,17 @@ def normalize_recipe(recipe: dict) -> dict:
     Fills `ratio` (from an existing value, else inferred from the ambiguous
     grandWater), and mirrors the API's `grinder_size`/`rpm` onto the
     `grind_size`/`grinder_speed_rpm` names. Already-normalised recipes pass
-    through with only their ratio snapped to the 0.5 grid. Never mutates the
-    input.
+    through with only their ratio snapped to the 0.5 grid. A tea gets no
+    ratio. Never mutates the input.
     """
     if not isinstance(recipe, dict):
         return recipe
     out = dict(recipe)
     raw_ratio = recipe.get("ratio")
-    if raw_ratio in (None, ""):
+    if recipe.get("cup_type") == spec.TEA_CUP_API:
+        # A tea has no ratio: its water is set per pour.
+        out.pop("ratio", None)
+    elif raw_ratio in (None, ""):
         # Absent (share-URL import) — infer from the ambiguous grandWater.
         out["ratio"] = guess_ratio(recipe)
     else:
@@ -218,21 +221,14 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
             if p.get("pattern") not in spec.VALID_PATTERN_APIS:
                 errors[f"pours.{i}.pattern"] = "pattern_invalid"
             if tea:
-                # The machine pours whole ml; a tea has no total to round to.
                 vol = p.get("volume_ml")
-                if (
-                    not spec.field("pour_volume_ml").contains(vol)
-                    or vol <= 0
-                    or int(vol) != vol
-                ):
+                if not spec.field("pour_volume_ml").contains(vol) or vol <= 0:
                     errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
 
-    if tea and not errors and tea_wire_dose(
-        [int(p["volume_ml"]) for p in pours], float(dose)
-    ) is None:
+    if tea and not errors and recipe_as_sent(recipe) is None:
         errors["pours"] = "tea_water_not_encodable"
 
-    # sum-of-volumes (skip if ratio invalid or pours missing)
+    # sum-of-volumes (skip for a tea, or if ratio invalid or pours missing)
     if (
         denom is not None
         and isinstance(dose, (int, float))

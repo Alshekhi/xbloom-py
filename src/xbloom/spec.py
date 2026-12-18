@@ -124,7 +124,8 @@ DEFAULT_CUP_LABEL = "Omni dripper"
 # not apply; its pauses steep the leaves and run past coffee's 59 s.          #
 # --------------------------------------------------------------------------- #
 TEA_CUP_API = CUP_LABEL_TO_API["Tea"]
-# The xBloom app lets a tea steep up to 120 s per pour.
+# Up to 120 s per pour, as the Home Assistant integration's tea rules allowed;
+# the machine has not been tried past coffee's 59 s.
 TEA_POUR_PAUSE_S = NumRange(0, 120, 1, 0, "s")
 
 

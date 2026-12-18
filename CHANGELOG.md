@@ -6,19 +6,24 @@ A tea (cup type 4) is checked by the tea rules and brews through the tea
 insert with its own water.
 
 - **`validate_recipe` checks a tea by the tea rules.** A tea needs no ratio,
-  grind size or grinder speed. Each pour is a whole number of ml above 0 and
-  a pause may run to `spec.TEA_POUR_PAUSE_S` (120 s) to steep the leaves. A
-  tea whose water no dose can carry gets `tea_water_not_encodable` on
-  `pours`. `spec.TEA_CUP_API` is the tea's cup type.
+  grind size or grinder speed. Each pour is above 0 ml, a pause may run to
+  `spec.TEA_POUR_PAUSE_S` (120 s) to steep the leaves, and a pour that is not
+  a dict gets `pour_invalid` on `pours.N`. The 120 s limit is the Home
+  Assistant integration's tea rule; the machine is untried past 59 s. A tea
+  whose water no dose can carry gets `tea_water_not_encodable` on `pours`.
+  `normalize_recipe` gives a tea no ratio. `spec.TEA_CUP_API` is the tea's
+  cup type.
 - **`recipe_build.build` builds a tea by the tea rules.** Its water is the
-  pours it is given, rounded to whole ml, with no ratio, grinder or bloom
-  defaults; a tea without pours gets `tea_pours_missing` on `pours`.
+  pours it is given, each snapped to 0-240 ml, with no ratio, grinder or
+  bloom defaults, and the fields it leaves out are noted; a tea without pours
+  gets `tea_pours_missing` on `pours`.
 - **`build_brew_frames` and `packet_slot_write` send a tea with the grinder
   off and its full water.** The firmware ties the pour volumes to dose x
   ratio, which scaled a tea's water down to its few grams of leaves. The dose
-  sent is raised to the smallest whole gram that keeps every pour
-  (`ble.tea_wire_dose`); a tea no dose can carry raises `ValueError`. A
-  coffee recipe is sent as before.
+  sent is raised to the smallest whole gram that keeps the whole total
+  (`ble.recipe_as_sent`, `ble.tea_wire_dose`); part-ml pours are shared out
+  as a coffee's are. A few totals no dose can carry (857 ml is the only one
+  under 1000 ml) raise `ValueError`. A coffee recipe is sent as before.
 
 ## 0.8.0 — 2026-12-18
 
