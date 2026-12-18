@@ -19,6 +19,7 @@ TEA = {
 UNENCODABLE = TEA | {"pour_count": 4, "pours": [
     {**_POUR, "volume_ml": v, "pause_s": 0} for v in (240, 240, 239, 138)
 ]}
+NO_WATER = TEA | {"pours": [{**_POUR, "volume_ml": 0, "pause_s": 0}] * 3}
 
 
 def with_pour(idx, **over):
@@ -45,8 +46,7 @@ def with_pour(idx, **over):
         (TEA | {"name": ""}, {"name": "name_required"}),
         (TEA | {"pour_count": 1, "pours": ["x"]}, {"pours.0": "pour_invalid"}),
         (UNENCODABLE, {"pours": "tea_water_not_encodable"}),
-        (TEA | {"pours": [{**_POUR, "volume_ml": 0, "pause_s": 0}] * 3},
-         {"pours": "tea_water_not_encodable"}),
+        (NO_WATER, {"pours": "tea_water_not_encodable"}),
         (TEA | {"pour_count": 4, "pours": [{**_POUR, "volume_ml": v, "pause_s": 0}
                                            for v in (240, 30.2, 30.2, 30.2)]},
          {"pours": "tea_water_not_encodable"}),
@@ -56,11 +56,12 @@ def test_validate_tea(recipe, expect):
     assert rv.validate_recipe(recipe) == expect
 
 
-def test_sending_a_tea_whose_water_cannot_be_sent_raises():
+@pytest.mark.parametrize("tea", [UNENCODABLE, NO_WATER])
+def test_sending_a_tea_whose_water_cannot_be_sent_raises(tea):
     with pytest.raises(ValueError):
-        ble.build_brew_frames(UNENCODABLE)
+        ble.build_brew_frames(tea)
     with pytest.raises(ValueError):
-        ble.packet_slot_write(0, UNENCODABLE)
+        ble.packet_slot_write(0, tea)
 
 
 @pytest.mark.parametrize(

@@ -225,9 +225,7 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
             if tea and not spec.field("pour_volume_ml").contains(p.get("volume_ml")):
                 errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
 
-    if tea and not errors and (
-        not sum(p["volume_ml"] for p in pours) or recipe_as_sent(recipe) is None
-    ):
+    if tea and not errors and recipe_as_sent(recipe) is None:
         errors["pours"] = "tea_water_not_encodable"
 
     # sum-of-volumes (skip if ratio invalid or pours missing)

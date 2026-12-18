@@ -210,9 +210,11 @@ def tea_wire_dose(volumes: list[float], dose_g: float) -> int | None:
     `_gate_consistent_volumes` would scale it down to the dose. The grinder
     is off for a tea, so the dose only feeds the ratio byte and can be raised
     until the gate keeps the whole total, shared out over the pours as for a
-    coffee. None if no dose up to 255 does.
+    coffee. None for a tea without water, or if no dose up to 255 does.
     """
     total = round(sum(volumes))
+    if total <= 0:
+        return None
     start = max(1, math.ceil(dose_g), math.ceil(total / _MAX_WIRE_RATIO))
     for candidate in range(start, _MAX_WIRE_DOSE + 1):
         wire = _gate_consistent_volumes(volumes, candidate)[0]
