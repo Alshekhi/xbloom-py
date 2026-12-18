@@ -2,28 +2,16 @@
 
 ## Unreleased
 
-A tea (cup type 4) is checked by the tea rules and brews through the tea
-insert with its own water.
-
-- **`validate_recipe` checks a tea by the tea rules.** A tea needs no ratio,
-  grind size or grinder speed. Each pour is above 0 ml, a pause may run to
-  `spec.TEA_POUR_PAUSE_S` (120 s) to steep the leaves, and a pour that is not
-  a dict gets `pour_invalid` on `pours.N`. The 120 s limit is the Home
-  Assistant integration's tea rule; the machine is untried past 59 s. A tea
-  whose water no dose can carry gets `tea_water_not_encodable` on `pours`.
-  `normalize_recipe` gives a tea no ratio. `spec.TEA_CUP_API` is the tea's
-  cup type.
-- **`recipe_build.build` builds a tea by the tea rules.** Its water is the
-  pours it is given, each snapped to 0-240 ml, with no ratio, grinder or
-  bloom defaults, and the fields it leaves out are noted; a tea without pours
-  gets `tea_pours_missing` on `pours`.
-- **`build_brew_frames` and `packet_slot_write` send a tea with the grinder
-  off and its full water.** The firmware ties the pour volumes to dose x
-  ratio, which scaled a tea's water down to its few grams of leaves. The dose
-  sent is raised to the smallest whole gram that keeps the whole total
-  (`ble.recipe_as_sent`, `ble.tea_wire_dose`); part-ml pours are shared out
-  as a coffee's are. A few totals no dose can carry (857 ml is the only one
-  under 1000 ml) raise `ValueError`. A coffee recipe is sent as before.
+- **A tea (cup type 4) is checked by the tea rules.** `validate_recipe` and
+  `recipe_build.build` skip ratio, grind and rpm for it, take its water from
+  its pours, allow pauses up to `spec.TEA_POUR_PAUSE_S` (120 s, the Home
+  Assistant integration's tea rule; the machine is untried past 59 s), and
+  refuse a tea longer than `spec.TEA_MAX_BREW_S` (`tea_brew_too_long`) or
+  whose water no dose can carry (`tea_water_not_encodable`).
+- **A tea is sent with the grinder off and all its water.**
+  `build_brew_frames` and `packet_slot_write` raise its dose until the
+  firmware's dose x ratio gate keeps every pour (`ble.recipe_as_sent`), and
+  raise `ValueError` for the few totals no dose carries.
 
 ## 0.8.0 — 2026-12-18
 

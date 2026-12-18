@@ -127,6 +127,9 @@ TEA_CUP_API = CUP_LABEL_TO_API["Tea"]
 # Up to 120 s per pour, as the Home Assistant integration's tea rules allowed;
 # the machine has not been tried past coffee's 59 s.
 TEA_POUR_PAUSE_S = NumRange(0, 120, 1, 0, "s")
+# Pours and pauses together, leaving room for heating inside the 600 s a
+# brew is waited for.
+TEA_MAX_BREW_S = 540
 
 
 # --------------------------------------------------------------------------- #

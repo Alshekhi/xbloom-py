@@ -413,8 +413,7 @@ def build_brew_frames(recipe: dict) -> list[bytes]:
         4. Recipe blob (8001 if grinder enabled, 8004 if not)
         5. Execute brew (8002, no data)
 
-    Raises:
-        ValueError: a tea whose water no dose can carry.
+    Raises ValueError for a tea whose water no dose can carry.
     """
     recipe = _sendable(recipe)
     dose_g = int(round(float(recipe.get("dose_g", 0))))
@@ -731,15 +730,13 @@ def packet_slot_write(
     recipe blob is the same bytes ``encode_recipe_blob`` produces for the
     in-flight brew flow. Slot writes don't trigger a brew — they install the
     recipe on the machine for the user to trigger from the physical UI later.
-    A tea is written the way `build_brew_frames` sends it.
+    A tea is written the way `build_brew_frames` sends it, and can raise the
+    same ValueError.
 
     Args:
         slot_index: 0=A, 1=B, 2=C
         recipe: parsed Recipe dict (same shape ``build_brew_frames`` consumes)
         scale_on: whether the slot should activate the scale at brew time
-
-    Raises:
-        ValueError: a tea whose water no dose can carry.
     """
     recipe = _sendable(recipe)
     grinder_size = int(float(recipe.get("grinder_size", 0)))
@@ -1768,8 +1765,6 @@ class XBloomBleClient:
         :class:`CommandUnanswered` when a step gets no reply or replies cannot
         be read at all. Either way EXECUTE is never sent: executing on top of a
         recipe the machine did not take grinds at whatever size it last held.
-        Raises :class:`ValueError` before sending anything for a tea whose
-        water no dose can carry.
         """
         import asyncio
 

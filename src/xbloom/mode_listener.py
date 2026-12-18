@@ -262,7 +262,6 @@ class XBloomModeListener:
         Raises :class:`~xbloom.ble.CommandRefused` when the machine refuses a
         step and :class:`~xbloom.ble.CommandUnanswered` when one gets no reply;
         either way execute is never sent. Returns once execute is accepted.
-        Raises :class:`ValueError` as `send_prepare` does.
         """
         await self.send_prepare(recipe)
         await self.send_start()
@@ -273,8 +272,6 @@ class XBloomModeListener:
         The official app does this on its first tap and sends execute alone on
         the second, once the cup is placed, so the start is one round trip.
         A recipe sent over one already prepared replaces it, as in the app.
-        Raises :class:`ValueError` before sending anything for a tea whose
-        water no dose can carry.
         """
         frames = build_brew_frames(recipe)[1:4]
         for name, frame in zip(("bypass+dose", "set_cup", "recipe"), frames):
