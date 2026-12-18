@@ -248,6 +248,47 @@ def brew_temp_wire_to_display(wire_value: float) -> int:
     return int(round(w))
 
 
+# The literal degrees a pour can be set to, in the WIRE domain: everything
+# between the display ends, which are the RT/BP sentinels. pour_temperature_c's
+# 20..98 range also spans 21..39 and 96..97, which no knob or app setting
+# reaches; a settable pour temperature is one of these, RT or BP.
+BREW_TEMP_DEGREES_C = (BREW_TEMP_DISPLAY_MIN + 1, BREW_TEMP_DISPLAY_MAX - 1)
+
+
+def brew_temp_is_settable(wire_value: object) -> bool:
+    """True if `wire_value` is a pour temperature the brewer has a setting for:
+    RT (20), BP (98) or whole degrees within BREW_TEMP_DEGREES_C (40..95)."""
+    if isinstance(wire_value, bool) or not isinstance(wire_value, (int, float)):
+        return False
+    if wire_value in (ROOM_TEMP_C, BOILING_POINT_C):
+        return True
+    low, high = BREW_TEMP_DEGREES_C
+    return low <= wire_value <= high and wire_value == round(wire_value)
+
+
+def brew_temp_snap(wire_value: float) -> float:
+    """The settable pour temperature nearest `wire_value`, in the WIRE domain.
+
+    At or below RT it is RT, at or above BP it is BP. Otherwise it rounds to a
+    whole degree, and a degree between a sentinel and the literal range moves
+    onto that range (30 → 40, 97 → 95) rather than onto the sentinel, which is
+    a setting and not a temperature near it. A value that rounds onto a
+    sentinel is that sentinel: 97.5 is BP. NaN raises ValueError.
+    """
+    w = float(wire_value)
+    if w != w:
+        raise ValueError("a temperature is a number, not NaN")
+    if w <= ROOM_TEMP_C:
+        return ROOM_TEMP_C
+    if w >= BOILING_POINT_C:
+        return BOILING_POINT_C
+    d = float(round(w))
+    if d in (ROOM_TEMP_C, BOILING_POINT_C):
+        return d
+    low, high = BREW_TEMP_DEGREES_C
+    return float(min(max(d, low), high))
+
+
 def field(name: str) -> NumRange:
     """Look up a field's canonical range by name."""
     return FIELDS[name]

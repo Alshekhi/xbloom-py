@@ -10,6 +10,8 @@ Two layers are covered:
 """
 from __future__ import annotations
 
+import pytest
+
 from xbloom import recipe_build, spec
 from xbloom.recipe_validate import validate_recipe
 
@@ -55,12 +57,11 @@ def test_auto_fill_temperature_descends_one_degree_per_pour() -> None:
     assert [p["temperature_c"] for p in pours] == [92.0, 91.0, 90.0, 89.0]
 
 
-def test_auto_fill_temperature_never_goes_below_the_spec_floor() -> None:
+def test_auto_fill_temperature_never_goes_below_the_lowest_degree() -> None:
     pours = recipe_build.auto_fill_pours(
         {"dose_g": 18.0, "ratio": "1:16", "pour_count": 90}
     )
-    floor = spec.field("pour_temperature_c").min
-    assert min(p["temperature_c"] for p in pours) == floor
+    assert min(p["temperature_c"] for p in pours) == spec.BREW_TEMP_DEGREES_C[0]
 
 
 def test_auto_fill_uses_the_spiral_pattern_api_id() -> None:
@@ -249,6 +250,28 @@ def test_build_snaps_a_temperature_above_boiling_point_and_reports_it() -> None:
     )
     assert res.recipe["pours"][0]["temperature_c"] == 98.0
     assert any("temp" in a.lower() for a in res.adjustments)
+
+
+@pytest.mark.parametrize("supplied, built", [
+    (96, 95.0), (97, 95.0), (30, 40.0), (21, 40.0), (90.4, 90.0), (97.5, 98.0), (20.4, 20.0),
+])
+def test_build_snaps_a_temperature_onto_a_setting_the_brewer_has(supplied, built) -> None:
+    res = recipe_build.build(
+        _minimal(pours=[{"volume_ml": 144, "temperature_c": supplied},
+                        {"volume_ml": 144}])
+    )
+    assert res.recipe["pours"][0]["temperature_c"] == built
+    assert res.ok
+    assert any("temp" in a.lower() for a in res.adjustments)
+
+
+def test_build_treats_a_nan_temperature_as_not_given() -> None:
+    res = recipe_build.build(
+        _minimal(pours=[{"volume_ml": 144, "temperature_c": float("nan")},
+                        {"volume_ml": 144}])
+    )
+    assert res.ok
+    assert res.recipe["pours"][0]["temperature_c"] == 92.0
 
 
 # ── brewing defaults: this library's choices, not machine limits ───────────

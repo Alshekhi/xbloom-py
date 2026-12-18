@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from . import spec
+
 
 def scaled_total_water(dose_g: float, ratio: float) -> float:
     """Total brew water (ml) for a dose (g) at a ratio (1:N)."""
@@ -59,4 +61,41 @@ def scale_recipe(
     out["water_ratio"] = float(ratio)
     if grind_size is not None:
         out["grinder_size"] = int(grind_size)
+    return out
+
+
+def with_first_pour_temperature(recipe: dict, temperature_c: float) -> dict:
+    """Return a NEW recipe dict with its first pour at ``temperature_c`` and the
+    other pours moved by the same amount, so a recipe that cools over its pours
+    still does.
+
+    ``temperature_c`` must be settable (``spec.brew_temp_is_settable``), or this
+    raises ValueError: RT, BP or whole degrees within ``spec.BREW_TEMP_DEGREES_C``.
+    A moved pour stops at the edge of that range. RT and BP are settings, not
+    degrees: asking for one puts every pour on it, a pour on the first pour's
+    setting follows the first pour, and any other pour on one keeps it. When the
+    first pour is on RT or BP there are no degrees to move from, so pours that
+    are not on its setting keep their temperatures. A recipe without pours is
+    returned as it is. The original dict is never mutated.
+    """
+    if not spec.brew_temp_is_settable(temperature_c):
+        raise ValueError(f"no brewer setting for {temperature_c!r} °C")
+    pours = recipe.get("pours") or []
+    if not pours:
+        return recipe
+    target = float(temperature_c)
+    sentinels = (spec.ROOM_TEMP_C, spec.BOILING_POINT_C)
+    first = pours[0]["temperature_c"]
+    low, high = spec.BREW_TEMP_DEGREES_C
+
+    def moved(temp: float) -> float:
+        if temp == first or target in sentinels:
+            return target
+        if temp in sentinels or first in sentinels:
+            return temp
+        return float(min(max(temp + target - first, low), high))
+
+    out = deepcopy(recipe)
+    out["pours"] = [{**pour, "temperature_c": moved(pour["temperature_c"])}
+                    for pour in out["pours"]]
     return out

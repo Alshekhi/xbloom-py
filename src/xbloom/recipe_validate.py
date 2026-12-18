@@ -199,7 +199,7 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
         for i, p in enumerate(pours):
             if not isinstance(p, dict):
                 continue
-            if not spec.field("pour_temperature_c").contains(p.get("temperature_c")):
+            if not spec.brew_temp_is_settable(p.get("temperature_c")):
                 errors[f"pours.{i}.temperature_c"] = "temp_out_of_range"
             if not spec.field("pour_flow_rate").contains(p.get("flow_rate")):
                 errors[f"pours.{i}.flow_rate"] = "flow_out_of_range"

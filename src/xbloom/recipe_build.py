@@ -74,10 +74,9 @@ def auto_fill_pours(draft: dict) -> list[dict]:
     n = max(1, int(draft["pour_count"]))
     per_volume = round(total_ml / n, 1)
     pours: list[dict] = []
-    temp_rng = spec.field("pour_temperature_c")
     for i in range(n):
         # Temperature: start 92°C, descend 1°C per subsequent pour.
-        temp = max(temp_rng.min, 92 - i * 1)
+        temp = max(spec.BREW_TEMP_DEGREES_C[0], 92 - i * 1)
         pours.append({
             "id": i,
             "recipe_id": 0,
@@ -179,9 +178,10 @@ def _num(value: Any) -> float | None:
     if isinstance(value, bool) or value is None or value == "":
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    return None if number != number else number
 
 
 def _fmt(value: float) -> str:
@@ -367,7 +367,6 @@ def build(
         return BuildResult(False, recipe, adj.lines, {"ratio": "ratio_invalid"})
 
     total_ml = round(dose * float(ratio_str.split(":", 1)[1]), 1)
-    temp_rng = spec.field("pour_temperature_c")
     flow_rng = spec.field("pour_flow_rate")
 
     # Pass 1 — everything except the pauses, which need the final volumes.
@@ -384,7 +383,7 @@ def build(
 
         temp = _num(supplied.get("temperature_c"))
         if temp is not None:
-            pour["temperature_c"] = temp_rng.snap(temp)
+            pour["temperature_c"] = spec.brew_temp_snap(temp)
             adj.snapped(f"pour {i + 1} temperature", temp, pour["temperature_c"], "°C")
 
         flow = _num(supplied.get("flow_rate"))

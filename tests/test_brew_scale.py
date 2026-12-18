@@ -73,3 +73,65 @@ def test_scaled_recipe_still_encodes_a_valid_blob():
     )
     assert blob[-1] == 160          # ratio 16.0 × 10
     assert blob[-2] == 55           # grind
+
+
+# ── a one-off temperature: the first pour lands on it, the rest keep their offset ──
+import pytest
+
+from xbloom import spec
+
+RT, BP = spec.ROOM_TEMP_C, spec.BOILING_POINT_C
+
+
+def _temps_recipe(*temps):
+    return {"pours": [{"volume_ml": 50.0, "temperature_c": t} for t in temps]}
+
+
+def _temps(recipe):
+    return [p["temperature_c"] for p in recipe["pours"]]
+
+
+def test_the_first_pour_lands_on_the_temperature_and_the_rest_keep_their_offset():
+    shifted = brew_scale.with_first_pour_temperature(_temps_recipe(93.0, 93.0, 85.0), 90.0)
+    assert _temps(shifted) == [90.0, 90.0, 82.0]
+
+
+def test_a_moved_pour_stays_within_the_brewers_degrees():
+    assert _temps(brew_scale.with_first_pour_temperature(_temps_recipe(93.0, 41.0), 90.0)) == [90.0, 40.0]
+    assert _temps(brew_scale.with_first_pour_temperature(_temps_recipe(80.0, 94.0), 95.0)) == [95.0, 95.0]
+
+
+def test_rt_and_bp_are_settings_not_degrees():
+    shift = brew_scale.with_first_pour_temperature
+    assert _temps(shift(_temps_recipe(93.0, 85.0), BP)) == [BP, BP]
+    assert _temps(shift(_temps_recipe(93.0, 85.0), RT)) == [RT, RT]
+    assert _temps(shift(_temps_recipe(BP, 85.0), 90.0)) == [90.0, 85.0]
+    assert _temps(shift(_temps_recipe(RT, 85.0, 96.0), 90.0)) == [90.0, 85.0, 96.0]
+    assert _temps(shift(_temps_recipe(BP, BP, 85.0), 90.0)) == [90.0, 90.0, 85.0]
+    assert _temps(shift(_temps_recipe(93.0, BP, RT), 90.0)) == [90.0, BP, RT]
+
+
+def test_a_recipe_without_pours_is_left_alone():
+    recipe = {"name": "Empty"}
+    assert brew_scale.with_first_pour_temperature(recipe, 90.0) is recipe
+
+
+def test_the_temperature_shift_leaves_the_original_recipe_alone():
+    recipe = _temps_recipe(93.0, 85.0)
+    brew_scale.with_first_pour_temperature(recipe, 90.0)
+    assert _temps(recipe) == [93.0, 85.0]
+
+
+@pytest.mark.parametrize("value", [19, 21, 39, 96, 97, 99, 90.5, 95.5, float("nan"), float("inf"), True])
+def test_a_temperature_the_brewer_has_no_setting_for_is_refused(value):
+    with pytest.raises(ValueError):
+        brew_scale.with_first_pour_temperature(_temps_recipe(93.0), value)
+
+
+@pytest.mark.parametrize("value, settable", [
+    (20, True), (20.0, True), (98, True), (40, True), (95.0, True), (90, True),
+    (19, False), (21, False), (39, False), (96, False), (97, False), (99, False),
+    (90.5, False), (float("nan"), False), (float("inf"), False), (True, False), ("90", False), (None, False),
+])
+def test_which_temperatures_the_brewer_can_be_set_to(value, settable):
+    assert spec.brew_temp_is_settable(value) is settable
