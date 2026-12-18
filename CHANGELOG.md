@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.0 — 2026-12-18
+
+Pour temperatures are held to the settings the brewer has: RT, BP, and whole
+degrees from 40 to 95.
+
+- **One rule for a settable temperature.** `spec.brew_temp_is_settable(t)` is
+  true for `ROOM_TEMP_C` (20, RT), `BOILING_POINT_C` (98, BP) and whole degrees
+  within `spec.BREW_TEMP_DEGREES_C` (40 to 95). `spec.brew_temp_snap(t)` gives
+  the nearest of them: 96 and 97 become 95, 21 to 39 become 40.
+- **`validate_recipe` refuses a temperature the brewer has no setting for.**
+  It accepted anything from 20 to 98, which let 30, 96, 97 and 90.5 through.
+  The error key is still `temp_out_of_range`.
+- **`recipe_build.build` snaps onto those settings** and reports the change.
+  Its automatic pour temperatures never go below 40, and a field given as NaN
+  counts as not given instead of raising.
+- **A one-off brew temperature.** `brew_scale.with_first_pour_temperature`
+  puts the first pour at a temperature and moves the other pours by the same
+  amount, within 40 to 95, so a recipe that cools over its pours still does.
+  RT and BP stay settings, and the original recipe is not changed.
+
 ## 0.7.0 — 2026-12-15
 
 A brew's link that drops or goes silent is noticed, a device that is not the
