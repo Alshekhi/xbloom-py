@@ -18,7 +18,7 @@ the grid `spec` defines, records what it changed in plain language, and hands
 the result to `validate_recipe`.
 
 The split matters. `spec` says what the *machine* accepts; a pour may pause
-for 0-59 seconds and the validator enforces exactly that. The ten-second
+for 0-59 seconds (a tea up to 120) and the validator enforces exactly that. The ten-second
 pause floor, the sixty-second bloom window and the 3.0 ml/s flow rate are
 *brewing preferences* — they shape defaults and snapping in `build`, and are
 deliberately absent from the validator, which would otherwise reject recipes
@@ -309,7 +309,11 @@ def build(
     cup_label = _resolve_cup(fields.get("cup_type"), adj)
     cup_api = spec.CUP_LABEL_TO_API[cup_label]
     tea = cup_api == spec.TEA_CUP_API
-    ratio_str = _resolve_ratio(fields.get("ratio"), adj)
+    raw_ratio = fields.get("ratio")
+    if tea and raw_ratio in (None, ""):
+        # A tea needs no ratio; this one only fills pours it was not given.
+        raw_ratio = spec.RATIO_DENOM.default
+    ratio_str = _resolve_ratio(raw_ratio, adj)
 
     dose_rng = spec.CUP_DOSE[cup_api]
     dose_raw = _num(fields.get("dose_g"))

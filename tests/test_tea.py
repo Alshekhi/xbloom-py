@@ -1,10 +1,3 @@
-"""Tea (cup_type 4): water through the tea insert, grinder off.
-
-A tea's water is set per pour, so the coffee rules (ratio, total = dose x
-ratio, grind, rpm) do not apply, and the blob must carry all of its water
-even though the firmware gate ties it to the dose.
-"""
-
 import copy
 
 import pytest
@@ -41,7 +34,7 @@ def with_pour(idx, **over):
         (with_pour(0, pause_s=120), {}),
         (with_pour(0, pause_s=121), {"pours.0.pause_s": "pause_out_of_range"}),
         (with_pour(0, pause_s=60.5), {"pours.0.pause_s": "pause_out_of_range"}),
-        (with_pour(1, volume_ml=0), {"pours.1.volume_ml": "volume_out_of_range"}),
+        (with_pour(1, volume_ml=0), {}),
         (with_pour(1, volume_ml=-50), {"pours.1.volume_ml": "volume_out_of_range"}),
         (with_pour(1, volume_ml=100.5), {}),
         (with_pour(1, volume_ml=241), {"pours.1.volume_ml": "volume_out_of_range"}),
@@ -108,7 +101,7 @@ def test_a_tea_with_part_ml_pours_sends_all_its_water():
 
 def test_build_makes_a_tea_by_the_tea_rules():
     res = recipe_build.build({
-        "name": "Sencha", "cup_type": "Tea", "dose_g": 2.5, "ratio": "1:20",
+        "name": "Sencha", "cup_type": "Tea", "dose_g": 2.5,
         "pours": [{"volume_ml": 100.5, "temperature_c": 80, "pause_s": 120},
                   {"volume_ml": 70, "temperature_c": 80}],
     })

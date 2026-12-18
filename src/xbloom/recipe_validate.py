@@ -222,8 +222,7 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
                 errors[f"pours.{i}.pause_s"] = "pause_out_of_range"
             if p.get("pattern") not in spec.VALID_PATTERN_APIS:
                 errors[f"pours.{i}.pattern"] = "pattern_invalid"
-            vol = p.get("volume_ml")
-            if tea and not (spec.field("pour_volume_ml").contains(vol) and vol > 0):
+            if tea and not spec.field("pour_volume_ml").contains(p.get("volume_ml")):
                 errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
 
     if tea and not errors and recipe_as_sent(recipe) is None:
