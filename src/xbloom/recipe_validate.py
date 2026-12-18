@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from . import spec
+from .ble import tea_wire_dose
 # Re-exported so existing importers keep working;
 # the canonical definition lives in spec.
 from .spec import VOLUME_TOLERANCE_ML
@@ -158,25 +159,30 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
     if not (cup_dose or _DOSE_FALLBACK).contains(dose):
         errors["dose_g"] = "dose_out_of_range_for_cup"
 
-    # ratio
-    denom = _ratio_denom(recipe.get("ratio", ""))
-    if denom is None:
-        errors["ratio"] = "ratio_invalid"
+    # A tea is water through the tea insert: no ratio, grind or rpm, and
+    # its water is set per pour rather than by dose x ratio.
+    tea = cup_type == spec.TEA_CUP_API
+    denom = None
+    if not tea:
+        # ratio
+        denom = _ratio_denom(recipe.get("ratio", ""))
+        if denom is None:
+            errors["ratio"] = "ratio_invalid"
 
-    # grind_size
-    grind = recipe.get("grind_size")
-    if not spec.field("grind_size").contains(grind):
-        errors["grind_size"] = "grind_out_of_range"
+        # grind_size
+        grind = recipe.get("grind_size")
+        if not spec.field("grind_size").contains(grind):
+            errors["grind_size"] = "grind_out_of_range"
 
-    # rpm — in range and on the discrete step the machine supports
-    rpm_rng = spec.field("grinder_speed_rpm")
-    rpm = recipe.get("grinder_speed_rpm")
-    if (
-        not rpm_rng.contains(rpm)
-        or int(rpm) != rpm
-        or int(rpm) % int(rpm_rng.step) != 0
-    ):
-        errors["grinder_speed_rpm"] = "rpm_out_of_range"
+        # rpm — in range and on the discrete step the machine supports
+        rpm_rng = spec.field("grinder_speed_rpm")
+        rpm = recipe.get("grinder_speed_rpm")
+        if (
+            not rpm_rng.contains(rpm)
+            or int(rpm) != rpm
+            or int(rpm) % int(rpm_rng.step) != 0
+        ):
+            errors["grinder_speed_rpm"] = "rpm_out_of_range"
 
     # cup_type ∈ valid set
     if cup_type not in spec.VALID_CUP_TYPES:
@@ -195,6 +201,7 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
         errors["pour_count"] = "pour_count_mismatch"
 
     # per-pour
+    pause_rng = spec.TEA_POUR_PAUSE_S if tea else spec.field("pour_pause_s")
     if isinstance(pours, list):
         for i, p in enumerate(pours):
             if not isinstance(p, dict):
@@ -207,11 +214,25 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
             if (
                 not isinstance(ps, int)
                 or isinstance(ps, bool)
-                or not spec.field("pour_pause_s").contains(ps)
+                or not pause_rng.contains(ps)
             ):
                 errors[f"pours.{i}.pause_s"] = "pause_out_of_range"
             if p.get("pattern") not in spec.VALID_PATTERN_APIS:
                 errors[f"pours.{i}.pattern"] = "pattern_invalid"
+            if tea:
+                # The machine pours whole ml; a tea has no total to round to.
+                vol = p.get("volume_ml")
+                if (
+                    not spec.field("pour_volume_ml").contains(vol)
+                    or vol <= 0
+                    or int(vol) != vol
+                ):
+                    errors[f"pours.{i}.volume_ml"] = "volume_out_of_range"
+
+    if tea and not errors and tea_wire_dose(
+        [int(p["volume_ml"]) for p in pours], float(dose)
+    ) is None:
+        errors["pours"] = "tea_water_not_encodable"
 
     # sum-of-volumes (skip if ratio invalid or pours missing)
     if (

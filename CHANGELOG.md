@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+A tea (cup type 4) is checked by the tea rules and brews through the tea
+insert with its own water.
+
+- **`validate_recipe` checks a tea by the tea rules.** A tea needs no ratio,
+  grind size or grinder speed. Each pour is a whole number of ml above 0 and
+  a pause may run to `spec.TEA_POUR_PAUSE_S` (120 s) to steep the leaves. A
+  tea whose water no dose can carry gets `tea_water_not_encodable` on
+  `pours`. `spec.TEA_CUP_API` is the tea's cup type.
+- **`build_brew_frames` and `packet_slot_write` send a tea with the grinder
+  off and its full water.** The firmware ties the pour volumes to dose x
+  ratio, which scaled a tea's water down to its few grams of leaves. The dose
+  sent is raised to the smallest whole gram that keeps every pour
+  (`ble.tea_wire_dose`); a tea no dose can carry raises `ValueError`. A
+  coffee recipe is sent as before.
+
 ## 0.8.0 — 2026-12-18
 
 Pour temperatures are held to the settings the brewer has: RT, BP, and whole

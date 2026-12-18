@@ -19,6 +19,7 @@ Events fired on FFE3:
 from __future__ import annotations
 
 import logging
+import math
 import struct
 from typing import Callable, Awaitable
 
@@ -192,6 +193,43 @@ def _gate_consistent_volumes(
     return int_vols, chosen_r & 0xFF
 
 
+# A ratio byte is tenths, so one byte carries at most 25.5 x the dose.
+_MAX_WIRE_RATIO = 25.5
+_MAX_WIRE_DOSE = 0xFF
+
+
+def tea_wire_dose(volumes: list[int], dose_g: float) -> int | None:
+    """Smallest whole dose >= `dose_g` that sends a tea's volumes unchanged.
+
+    A tea's water is set per pour, not by dose x ratio, so the gate in
+    `_gate_consistent_volumes` would rescale it to the dose. The grinder is
+    off for a tea, so the dose only feeds the ratio byte and can be raised
+    until the gate keeps every pour. None if no dose up to 255 does.
+    """
+    start = max(1, math.ceil(dose_g), math.ceil(sum(volumes) / _MAX_WIRE_RATIO))
+    src = [float(v) for v in volumes]
+    for candidate in range(start, _MAX_WIRE_DOSE + 1):
+        if _gate_consistent_volumes(src, candidate)[0] == list(volumes):
+            return candidate
+    return None
+
+
+def _wire_recipe(recipe: dict) -> dict:
+    """The recipe as the machine must get it: a tea pours with the grinder
+    off and a dose that keeps its water. Other recipes pass through."""
+    if int(recipe.get("cup_type", 3)) != spec.TEA_CUP_API:
+        return recipe
+    volumes = [int(p["volume_ml"]) for p in recipe.get("pours") or []]
+    dose = tea_wire_dose(volumes, float(recipe.get("dose_g", 0) or 0))
+    if dose is None:
+        raise ValueError(f"tea volumes {volumes} cannot be sent")
+    return {
+        **recipe,
+        "grinder_size_enabled": 2,
+        "grinder_size": 0,
+        "rpm": 0,
+        "dose_g": dose,
+    }
 
 
 def encode_recipe_blob(
@@ -347,6 +385,9 @@ def build_brew_frames(recipe: dict) -> list[bytes]:
              pause_s, agitate_before, agitate_after}, ...
         ]
 
+    A tea (cup_type 4) is sent with the grinder off and its dose raised so
+    its pour volumes reach the machine unchanged (see `tea_wire_dose`).
+
     Returns 6 frames in send order:
         1. Handshake (8100, [185, 1])
         2. Bypass + dose (8102, [0, 0, dose_g])
@@ -354,6 +395,7 @@ def build_brew_frames(recipe: dict) -> list[bytes]:
         4. Recipe blob (8001 if grinder enabled, 8004 if not)
         5. Execute brew (8002, no data)
     """
+    recipe = _wire_recipe(recipe)
     dose_g = int(round(float(recipe.get("dose_g", 0))))
     grinder_size = int(float(recipe.get("grinder_size", 0)))
     grinder_enabled = int(recipe.get("grinder_size_enabled", 1))
@@ -673,7 +715,10 @@ def packet_slot_write(
         slot_index: 0=A, 1=B, 2=C
         recipe: parsed Recipe dict (same shape ``build_brew_frames`` consumes)
         scale_on: whether the slot should activate the scale at brew time
+
+    A tea is written the way `build_brew_frames` sends it.
     """
+    recipe = _wire_recipe(recipe)
     grinder_size = int(float(recipe.get("grinder_size", 0)))
     grinder_enabled = int(recipe.get("grinder_size_enabled", 1)) == 1
     use_grinder = grinder_enabled and grinder_size > 0
