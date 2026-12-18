@@ -215,7 +215,8 @@ def tea_wire_dose(volumes: list[float], dose_g: float) -> int | None:
     total = round(sum(volumes))
     start = max(1, math.ceil(dose_g), math.ceil(total / _MAX_WIRE_RATIO))
     for candidate in range(start, _MAX_WIRE_DOSE + 1):
-        if sum(_gate_consistent_volumes(volumes, candidate)[0]) == total:
+        wire = _gate_consistent_volumes(volumes, candidate)[0]
+        if sum(wire) == total and max(wire) <= spec.field("pour_volume_ml").max:
             return candidate
     return None
 
