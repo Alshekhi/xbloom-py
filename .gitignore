@@ -9,4 +9,5 @@ build/
 
 # Reference material kept outside the repo — specs, plans and release notes
 docs/
+AGENTS.md
 CLAUDE.md
