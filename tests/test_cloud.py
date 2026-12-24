@@ -423,3 +423,18 @@ def test_a_garbled_no_break_space_in_a_name_is_mended():
         _raw_recipe(1, "Test Knight Â - Roaster"), _raw_recipe(2, "Test Âge"),
     ]}})
     assert [r["name"] for r in asyncio.run(client.trending())] == ["Test Knight - Roaster", "Test Âge"]
+
+
+def test_firmware_notes_come_from_the_text_inside_data():
+    from xbloom.cloud import XBloomCloudClient
+
+    client = XBloomCloudClient(session=None)
+    reply = {"result": "success", "theVersion": "V1", "isForceUpgrade": 2, "md5_string": "AB",
+             "resourceLinks": "https://example.invalid/fw.bin",
+             "data": '{"version_id": 85, "content": "1. One<br/>\\n2. Two<br/>", "contentCn": ""}'}
+    _recording(client, {"tUpToDateFirmwareVersion.thtml": reply})
+    info = asyncio.run(client.firmware_check("TEST01"))
+    assert (info["version_id"], info["notes_en"], info["notes_zh"], info["force"]) == (85, "1. One\n2. Two", None, False)
+    for data in (None, "not json", "[]"):
+        _recording(client, {"tUpToDateFirmwareVersion.thtml": {**reply, "data": data}})
+        assert asyncio.run(client.firmware_check("TEST01"))["notes_en"] is None

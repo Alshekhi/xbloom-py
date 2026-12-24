@@ -190,6 +190,11 @@ def _pour_to_cloud(pour: dict, index: int) -> dict:
     }
 
 
+def _plain_notes(notes: object) -> str | None:
+    """Release notes without the line-break tags they come with; None when empty."""
+    return str(notes or "").replace("<br/>", "").strip() or None
+
+
 def recipe_to_cloud_body(recipe: dict) -> dict:
     """Build the cloud create/update body fields for an internal recipe dict.
 
@@ -508,13 +513,20 @@ class XBloomCloudClient:
         # isForceUpgrade uses xBloom's 1=yes / 2=no convention (confirmed in a
         # live capture: a non-forced update returns 2) — NOT a truthy int.
         force_raw = resp.get("isForceUpgrade", resp.get("is_force_upgrade"))
+        # The notes and the id come as a JSON text of their own under `data`.
+        try:
+            detail = json.loads(resp.get("data") or "{}")
+        except (TypeError, ValueError):
+            detail = {}
+        if not isinstance(detail, dict):
+            detail = {}
         return {
             "version": str(version),
-            "version_id": resp.get("versionId"),
+            "version_id": detail.get("version_id"),
             "download_url": resp.get("resourceLinks"),
             "md5": resp.get("md5_string"),
-            "notes_en": resp.get("contentEN"),
-            "notes_zh": resp.get("contentZH"),
+            "notes_en": _plain_notes(detail.get("content")),
+            "notes_zh": _plain_notes(detail.get("contentCn")),
             "force": force_raw == 1 or force_raw is True,
         }
 
@@ -523,8 +535,8 @@ class XBloomCloudClient:
     # MachineUpdateForm, a FULL machine-settings sync keyed by the machine's
     # tableId (name, grinder, units, water feed, pattern, theVersion, …) — the
     # app always sends the machine's entire current state. Sending a partial
-    # payload risks clobbering the user's cloud-stored settings, so after a
-    # flash we let the official app sync the version instead.
+    # payload risks clobbering the user's cloud-stored settings, so the
+    # official app is left to sync the version.
 
 
 class XBloomCloudSession:
