@@ -7,6 +7,10 @@
   code. It was ignored, so the step was re-sent and reported as unanswered; it
   now raises `CommandRefused` with the reason `command_error`.
 
+- **A scaled recipe says its own ratio and grind.** `brew_scale.scale_recipe`
+  left `ratio` and `grind_size` at the source's values on a recipe
+  `recipe_build` made, so a saved copy failed `validate_recipe`.
+
 ## 0.8.0 — 2026-12-18
 
 Pour temperatures are held to the settings the brewer has: RT, BP, and whole

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from xbloom import brew_scale
 from xbloom import ble
+from xbloom import recipe_build
+from xbloom.recipe_validate import validate_recipe
 
 # "Sweetness Recipe" 872025 shape (dose 20, ratio 15, 300 ml over 5 pours).
 _RECIPE = {
@@ -135,3 +137,13 @@ def test_a_temperature_the_brewer_has_no_setting_for_is_refused(value):
 ])
 def test_which_temperatures_the_brewer_can_be_set_to(value, settable):
     assert spec.brew_temp_is_settable(value) is settable
+
+
+def test_a_scaled_copy_of_a_built_recipe_is_consistent_and_valid():
+    built = recipe_build.build(
+        {"name": "Test", "cup_type": "Other", "dose_g": 18, "ratio": 16, "grind_size": 50}).recipe
+    out = brew_scale.scale_recipe(built, dose_g=20, ratio=15.0, grind_size=55)
+    assert (out["ratio"], out["grind_size"], out["grinder_size"]) == ("1:15", 55, 55)
+    assert validate_recipe(out) == {}
+    # A recipe read from the cloud has neither name, and gains none.
+    assert not {"ratio", "grind_size"} & brew_scale.scale_recipe(_RECIPE, dose_g=20, ratio=15.0, grind_size=55).keys()

@@ -59,8 +59,13 @@ def scale_recipe(
     ]
     out["dose_g"] = float(dose_g)
     out["water_ratio"] = float(ratio)
+    # A recipe the builder made carries both again under the validator's names.
+    if out.get("ratio") is not None:
+        out["ratio"] = f"1:{float(ratio):g}"
     if grind_size is not None:
         out["grinder_size"] = int(grind_size)
+        if out.get("grind_size") is not None:
+            out["grind_size"] = int(grind_size)
     return out
 
 
