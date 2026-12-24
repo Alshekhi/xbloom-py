@@ -438,3 +438,22 @@ def test_firmware_notes_come_from_the_text_inside_data():
     for data in (None, "not json", "[]"):
         _recording(client, {"tUpToDateFirmwareVersion.thtml": {**reply, "data": data}})
         assert asyncio.run(client.firmware_check("TEST01"))["notes_en"] is None
+
+
+def test_an_answer_that_is_not_an_object_is_an_error():
+    class Response:
+        def __init__(self, answer):
+            self._answer = answer
+
+        async def json(self, content_type=None):
+            if isinstance(self._answer, Exception):
+                raise self._answer
+            return self._answer
+
+    assert asyncio.run(cloud._answer(Response({"result": "success"}))) == {"result": "success"}
+    for answer in (None, [], ValueError("no JSON")):
+        try:
+            asyncio.run(cloud._answer(Response(answer)))
+        except cloud.XBloomAPIError:
+            continue
+        raise AssertionError(answer)

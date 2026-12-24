@@ -248,6 +248,17 @@ _ERROR_KEYS = (
 )
 
 
+async def _answer(resp: aiohttp.ClientResponse) -> dict:
+    """The response's JSON object; anything else is an error, never returned."""
+    try:
+        data = await resp.json(content_type=None)
+    except ValueError as err:
+        raise XBloomAPIError("the answer was not JSON") from err
+    if not isinstance(data, dict):
+        raise XBloomAPIError("the answer was not a JSON object")
+    return data
+
+
 def _error_message(resp: dict) -> str:
     for key in _ERROR_KEYS:
         val = resp.get(key)
@@ -314,7 +325,7 @@ class XBloomCloudClient:
             f"{API_BASE}/{endpoint}", data=json.dumps(payload), headers=_HEADERS,
         ) as resp:
             resp.raise_for_status()
-            return await resp.json(content_type=None)
+            return await _answer(resp)
 
     async def _post_encrypted(self, endpoint: str, payload: dict) -> dict:
         body = json.dumps(_rsa_encrypt(payload))  # bare JSON string body
@@ -322,7 +333,7 @@ class XBloomCloudClient:
             f"{API_BASE}/{endpoint}", data=body, headers=_HEADERS,
         ) as resp:
             resp.raise_for_status()
-            return await resp.json(content_type=None)
+            return await _answer(resp)
 
     def _auth_body(self, member_id: int, token: str, **extra: Any) -> dict:
         return {**self._envelope(), "memberId": member_id, "token": token, **extra}

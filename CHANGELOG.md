@@ -26,6 +26,9 @@
   `grinder_size` and `rpm` from `grind_size` and `grinder_speed_rpm` too; one
   with only the latter was brewed with the grinder off.
 
+- **A cloud answer that is not a JSON object is an `XBloomAPIError`.** A page
+  or `null` came out as whatever error reading it raised.
+
 ## 0.8.0 — 2026-12-18
 
 Pour temperatures are held to the settings the brewer has: RT, BP, and whole
