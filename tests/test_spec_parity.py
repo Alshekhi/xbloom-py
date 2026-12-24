@@ -45,7 +45,7 @@ EXPECTED_FIELDS = {
     "grind_size": (1, 80, 1),            # validate 1..80, UI 1..80
     "grinder_speed_rpm": (60, 120, 10),  # validate 60..120 step 10, UI same
     "pour_count": (1, 9, 1),             # validate 1..9, UI 1..9
-    "pour_volume_ml": (0, 240, 1),       # validate 0..240, UI 0..240
+    "pour_volume_ml": (1, 240, 1),       # was 0..240; the machine reads a 0 ml pour as a pause
     "pour_temperature_c": (20, 98, 1),   # RT(20)..BP(98) per the app
     "pour_flow_rate": (3.0, 3.5, 0.1),   # validate 3.0..3.5, UI same
     "pour_pause_s": (0, 59, 1),          # validate 0..59, UI 0..59

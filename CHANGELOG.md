@@ -11,6 +11,21 @@
   left `ratio` and `grind_size` at the source's values on a recipe
   `recipe_build` made, so a saved copy failed `validate_recipe`.
 
+- **A pour is at least 1 ml.** `validate_recipe` took 0 ml, which the machine
+  reads as a pause of a minute or more; `encode_recipe_blob` now leaves such a
+  pour out.
+- **Removed: `ota`.** The firmware writer addressed a service the machine does
+  not have and left off the end of the transfer, so it could not have finished
+  an update. Use the xBloom app; `cloud.firmware_check` still says when there
+  is one.
+
+- **Firmware release notes are read.** `cloud.firmware_check` looked for them
+  under names the reply does not have.
+
+- **A recipe in the validator's names grinds.** `normalize_recipe` fills
+  `grinder_size` and `rpm` from `grind_size` and `grinder_speed_rpm` too; one
+  with only the latter was brewed with the grinder off.
+
 ## 0.8.0 — 2026-12-18
 
 Pour temperatures are held to the settings the brewer has: RT, BP, and whole

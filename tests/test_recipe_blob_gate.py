@@ -142,3 +142,11 @@ def test_grinder_off_still_gate_consistent():
     blob = ble.encode_recipe_blob(scaled["pours"], grinder_size=0, dose_g=17, rpm=0)
     assert blob[-2] == 0
     assert _wire_volume_sum(blob, 5) == _firmware_target(blob[-1], 17)
+
+
+def test_a_pour_without_water_is_left_out_of_the_blob():
+    def pours(*volumes):
+        return [{"volume_ml": v, "temperature_c": 93, "pattern": 1, "pause_s": 5} for v in volumes]
+
+    kwargs = {"grinder_size": 50, "dose_g": 16, "rpm": 90}
+    assert ble.encode_recipe_blob(pours(0, 40, 0, 200), **kwargs) == ble.encode_recipe_blob(pours(40, 200), **kwargs)

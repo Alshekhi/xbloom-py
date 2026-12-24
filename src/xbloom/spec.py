@@ -138,7 +138,7 @@ FIELDS: dict[str, NumRange] = {
     "grind_size": NumRange(1, 80, 1, 40),
     "grinder_speed_rpm": NumRange(60, 120, 10, 90, "RPM"),
     "pour_count": NumRange(1, 9, 1, 3),
-    "pour_volume_ml": NumRange(0, 240, 1, 60, "ml"),
+    "pour_volume_ml": NumRange(1, 240, 1, 60, "ml"),   # 0 on the wire is a pause, not a pour
     "pour_temperature_c": NumRange(20, 98, 1, 92, "°C"),
     "pour_flow_rate": NumRange(3.0, 3.5, 0.1, 3.0),
     "pour_pause_s": NumRange(0, 59, 1, 0, "s"),

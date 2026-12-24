@@ -232,8 +232,13 @@ def encode_recipe_blob(
     int_vols, ratio_x10 = _gate_consistent_volumes(src_vols, dose_i)
 
     parts: list[int] = []
+    rpm_sent = False
     for i, pour in enumerate(pours):
         volume = int_vols[i] if i < len(int_vols) else 0
+        if volume == 0:
+            # No water is no pour. On the wire a group starting with 0 is read
+            # as a pause, of a minute or more by its temperature byte.
+            continue
         temp = int(pour.get("temperature_c", 93))
         api_pattern = int(pour.get("pattern", 1))
         pattern = _API_PATTERN_TO_BLE.get(api_pattern, 0)
@@ -256,7 +261,8 @@ def encode_recipe_blob(
 
         # Timing block: [post_wait_neg, 0x00, rpm_or_0, flow_rate × 10]
         post_wait_neg = (-post_wait) & 0xFF
-        rpm_byte = (int(rpm) & 0xFF) if i == 0 else 0
+        rpm_byte = 0 if rpm_sent else int(rpm) & 0xFF
+        rpm_sent = True
         parts.extend([post_wait_neg, 0, rpm_byte, flow_byte])
 
     data_bytes = bytes(parts)
