@@ -186,3 +186,10 @@ def test_a_silent_link_that_will_not_close_is_let_go():
         assert c.link_lost
         assert c._client is None
     asyncio.run(go())
+
+
+def test_a_client_connected_again_subscribes_again():
+    client = ble.XBloomBleClient("XBLOOM TEST")
+    client._notify_active = client._sleeping = True
+    asyncio.run(client.disconnect())
+    assert (client._notify_active, client._sleeping) == (False, False)

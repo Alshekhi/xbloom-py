@@ -30,6 +30,13 @@
   an `XBloomAPIError`. A page
   or `null` came out as whatever error reading it raised.
 
+- **An app recipe at a ratio between the half steps is valid.**
+  `validate_recipe` compared its pours with the rounded ratio, so one at
+  1:16.2 was refused for its volumes.
+
+- **A client that connects again hears the machine.** What it knew of the
+  earlier connection was kept, so it did not subscribe again.
+
 ## 0.8.0 — 2026-12-18
 
 Pour temperatures are held to the settings the brewer has: RT, BP, and whole

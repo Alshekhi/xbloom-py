@@ -119,3 +119,13 @@ def test_a_recipe_in_the_validators_names_is_sent_with_the_grinder_on():
     out = rv.normalize_recipe(recipe)
     assert (out["grinder_size"], out["rpm"]) == (50, 100)
     assert ble.build_brew_frames(out)[3] == ble.build_brew_frames(VALID)[3]
+
+
+def test_an_app_recipe_off_the_half_steps_is_valid_with_its_own_water():
+    from xbloom.recipe_build import build
+    recipe = build({"name": "T", "cup_type": "Other", "dose_g": 18, "ratio": 16, "pour_count": 2}).recipe
+    app = {**recipe, "water_ratio": 16.2}
+    app["pours"] = [{**p, "volume_ml": 145.8} for p in recipe["pours"]]
+    assert "pours" not in rv.validate_recipe(app)
+    app["pours"][0] = {**app["pours"][0], "volume_ml": 160}
+    assert rv.validate_recipe(app)["pours"] == "volume_total_mismatch"

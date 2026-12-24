@@ -1394,6 +1394,9 @@ class XBloomBleClient:
             await self._client.disconnect()
             log.debug("BLE disconnected from %s", self._name)
         self._client = None
+        # The next connection subscribes again and hears its own state.
+        self._notify_active = False
+        self._sleeping = False
 
     @property
     def is_connected(self) -> bool:
@@ -1589,7 +1592,9 @@ class XBloomBleClient:
             )
             return False
         finally:
-            self._echo_waiters.pop(code, None)
+            # Not one a later command of the same code has registered since.
+            if self._echo_waiters.get(code) is reply:
+                del self._echo_waiters[code]
 
     async def _ensure_notify(self) -> bool:
         """Best-effort FFE2 subscribe so command echoes can be observed.

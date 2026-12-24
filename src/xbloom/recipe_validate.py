@@ -232,7 +232,15 @@ def validate_recipe(recipe: dict) -> dict[str, str]:
             actual = sum(float(p.get("volume_ml", 0) or 0) for p in pours if isinstance(p, dict))
         except (TypeError, ValueError):
             actual = 0.0
-        if abs(actual - expected) > _VOLUME_TOLERANCE_ML:
+        # An app recipe can hold a ratio off the half steps (1:16.2), which
+        # `ratio` rounds; its pours agree with its own `water_ratio`.
+        own = recipe.get("water_ratio")
+        exact = (
+            isinstance(own, (int, float)) and own <= spec.RATIO_DENOM.max
+            and snap_ratio_denom(own) == snap_ratio_denom(denom)
+            and abs(actual - float(dose) * own) <= _VOLUME_TOLERANCE_ML
+        )
+        if abs(actual - expected) > _VOLUME_TOLERANCE_ML and not exact:
             errors["pours"] = "volume_total_mismatch"
 
         # Per-pour volume cap.
