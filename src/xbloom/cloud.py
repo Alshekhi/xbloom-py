@@ -134,6 +134,11 @@ def _rsa_encrypt(payload: dict[str, Any]) -> str:
     return base64.b64encode(bytes(blocks)).decode("ascii")
 
 
+class XBloomAnswerError(XBloomAPIError, ValueError):
+    """The answer was no answer: a page, or JSON that is not an object. It says
+    nothing about what was sent."""
+
+
 class XBloomAuthError(XBloomAPIError):
     """Login failed, or the session token expired (code 10001).
 
@@ -253,9 +258,9 @@ async def _answer(resp: aiohttp.ClientResponse) -> dict:
     try:
         data = await resp.json(content_type=None)
     except ValueError as err:
-        raise XBloomAPIError("the answer was not JSON") from err
+        raise XBloomAnswerError("the answer was not JSON") from err
     if not isinstance(data, dict):
-        raise XBloomAPIError("the answer was not a JSON object")
+        raise XBloomAnswerError("the answer was not a JSON object")
     return data
 
 
