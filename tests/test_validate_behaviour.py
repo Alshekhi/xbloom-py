@@ -110,3 +110,12 @@ def test_validate_behaviour():
 
 if __name__ == "__main__":
     sys.exit(0 if run() else 1)
+
+
+def test_a_recipe_in_the_validators_names_is_sent_with_the_grinder_on():
+    from xbloom import ble
+
+    recipe = {k: v for k, v in VALID.items() if k not in ("grinder_size", "rpm")}
+    out = rv.normalize_recipe(recipe)
+    assert (out["grinder_size"], out["rpm"]) == (50, 100)
+    assert ble.build_brew_frames(out)[3] == ble.build_brew_frames(VALID)[3]

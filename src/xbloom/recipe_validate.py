@@ -119,7 +119,7 @@ def normalize_recipe(recipe: dict) -> dict:
 
     Fills `ratio` (from an existing value, else inferred from the ambiguous
     grandWater), and mirrors the API's `grinder_size`/`rpm` onto the
-    `grind_size`/`grinder_speed_rpm` names. Already-normalised recipes pass
+    `grind_size`/`grinder_speed_rpm` names, and back. Already-normalised recipes pass
     through with only their ratio snapped to the 0.5 grid. Never mutates the
     input.
     """
@@ -139,6 +139,12 @@ def normalize_recipe(recipe: dict) -> dict:
         out["grind_size"] = recipe["grinder_size"]
     if out.get("grinder_speed_rpm") is None and recipe.get("rpm") is not None:
         out["grinder_speed_rpm"] = recipe["rpm"]
+    # And back: the frames sent to the machine read the API's names, and a
+    # recipe without them was brewed with the grinder off.
+    if out.get("grinder_size") is None and out.get("grind_size") is not None:
+        out["grinder_size"] = out["grind_size"]
+    if out.get("rpm") is None and out.get("grinder_speed_rpm") is not None:
+        out["rpm"] = out["grinder_speed_rpm"]
     return out
 
 
