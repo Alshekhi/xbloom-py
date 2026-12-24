@@ -551,3 +551,59 @@ def test_a_busy_refusal_of_a_re_send_means_an_earlier_send_was_taken():
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+class _ErrorClient(FakeClient):
+    """Answers the given command codes with an error notification instead."""
+
+    def __init__(self, error, on):
+        super().__init__()
+        self.error, self.on = error, on
+
+    def _deliver(self, code):
+        super()._deliver(self.error if code in self.on else code)
+
+
+def test_an_error_answer_refuses_the_awaited_command_without_a_re_send():
+    async def go():
+        client = _ErrorClient(52000, on={ble.CMD_BYPASS_DOSE})
+        c = _mk_client(client)
+        with patch.object(ble, "SETTLE_AFTER_ECHO_S", 0):
+            with pytest.raises(ble.CommandRefused) as err:
+                await c.brew(_RECIPE)
+        assert (err.value.step, err.value.reason) == ("bypass+dose", "command_error")
+        assert client.writes == [8100, 8102]
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("awaited, cmd, refused", [
+    ([8102], 52000, True), ([8001], 52000, True),
+    ([8102], 0xFFFE, False),          # a damaged frame, to be sent again
+    ([8102], 50038, False),           # a calibration report
+    ([3500], 52000, False),           # a grind start: its stop must follow
+    ([8100], 52000, False), ([8002], 52000, False),
+    ([8102, 40519], 52000, False),    # could be either's
+    ([], 52000, False),
+])
+def test_which_awaited_command_an_error_answer_refuses(awaited, cmd, refused):
+    async def go():
+        c = _mk_client(FakeClient())
+        c._echo_waiters = {code: ble._Reply() for code in awaited}
+        c.note_reply(_echo_frame(cmd))
+        await asyncio.sleep(0)
+        assert [r.refusal for r in c._echo_waiters.values()] == (
+            ["command_error"] if refused else [None] * len(awaited)
+        )
+    asyncio.run(go())
+
+
+def test_a_step_answered_as_damaged_is_still_sent_again():
+    async def go():
+        fake = _ErrorClient(0xFFFE, on={8102})
+        c = _mk_client(fake)
+        await c._ensure_notify()
+        assert not await c.write_confirmed(
+            "bypass+dose", ble.build_brew_frames(_RECIPE)[1], timeout=0.01, max_attempts=2,
+        )
+        assert fake.writes == [8102, 8102]
+    asyncio.run(go())

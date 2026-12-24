@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **An error answer to a recipe step is a refusal.** Some machines answer a
+  step of a brew with a notification of its own, 52000, instead of the step's
+  code. It was ignored, so the step was re-sent and reported as unanswered; it
+  now raises `CommandRefused` with the reason `command_error`.
+
 ## 0.8.0 — 2026-12-18
 
 Pour temperatures are held to the settings the brewer has: RT, BP, and whole

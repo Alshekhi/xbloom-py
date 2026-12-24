@@ -282,6 +282,11 @@ CMD_EXECUTE         = 8002   # 0x1F42 — start brew (no data)
 CMD_HANDSHAKE       = 8100   # 0x1FA4 — initial handshake / MTU
 CMD_BREWER_START    = 4506   # 0x119A — standalone brewer start
 
+# The brew's steps that hand the recipe over, before anything runs.
+_RECIPE_STEPS = frozenset({
+    CMD_BYPASS_DOSE, CMD_SET_CUP, CMD_RECIPE_GRIND, CMD_RECIPE_NO_GRIND,
+})
+
 
 def cup_type_range(cup_type: int) -> tuple[float, float]:
     """Return (theMax, theMin) cup weight-range defaults for a cupType integer."""
@@ -1426,12 +1431,30 @@ class XBloomBleClient:
             self._loop.call_soon_threadsafe(
                 waiter.answer, spec.refusal_for(code) if code else None, code,
             )
+        elif cmd in spec.COMMAND_ERROR_CODES and self._loop is not None:
+            self._loop.call_soon_threadsafe(self._refuse_awaited, cmd)
 
         # Track sleep state for the retry decision (mirrors AppDeviceManager).
         if cmd == NOTIFY_SLEEPING:
             self._sleeping = True
         elif cmd == NOTIFY_AWAKE:
             self._sleeping = False
+
+    def _refuse_awaited(self, cmd: int) -> None:
+        """Refuse the awaited recipe step on an error answer, which names none.
+
+        Only the steps before execute, sent one at a time and abandoned at the
+        first failure, so the error can only be about the one awaited. Any
+        other command keeps its own answer or timeout: refusing a grind start
+        on a late error for the command before it would skip its stop.
+        """
+        if len(self._echo_waiters) != 1:
+            return
+        (code, reply), = self._echo_waiters.items()
+        if code not in _RECIPE_STEPS:
+            return
+        log.warning("BLE command %d answered with error %d", code, cmd)
+        reply.answer(spec.COMMAND_ERROR)
 
     def _on_frame(self, frame: bytes) -> None:
         """Handle one 5802 frame from a notification."""

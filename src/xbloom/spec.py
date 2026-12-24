@@ -408,9 +408,18 @@ REFUSAL_BITS: tuple[tuple[int, str], ...] = (
     )),
 )
 
-# Every reason a reply can carry, for consumers that enumerate them (a
-# translated message per reason, say). Keyed by bit, like the tuple above.
-REPLY_REFUSALS: dict[int, str] = dict(REFUSAL_BITS)
+# Notifications that turn a command down without naming it. Only codes seen
+# doing so: the range they sit in also holds calibration reports, a request to
+# send a damaged frame again (0xFFFE) and fault reports. 52000 answers 8102.
+COMMAND_ERROR = "command_error"
+COMMAND_ERROR_CODES: frozenset[int] = frozenset({52000})
+
+# Every reason a command can be refused for, for consumers that enumerate them
+# (a translated message per reason, say). Keyed by bit, like the tuple above,
+# but for COMMAND_ERROR, keyed by notification code.
+REPLY_REFUSALS: dict[int, str] = {
+    **dict(REFUSAL_BITS), **dict.fromkeys(COMMAND_ERROR_CODES, COMMAND_ERROR),
+}
 
 
 def refusal_for(code: int) -> str | None:
