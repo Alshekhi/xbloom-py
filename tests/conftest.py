@@ -1,8 +1,8 @@
 """Test configuration.
 
 Only `client.py` and `cloud.py` import third-party modules at module scope
-(`aiohttp`, plus `cryptography` in `cloud.py`). `ble.py` and `ota.py` defer
-their `bleak` imports into the call sites that need them, so every other suite
+(`aiohttp`, plus `cryptography` in `cloud.py`). `ble.py` defers
+its `bleak` import to the call sites that need them, so every other suite
 runs on a bare install with no extras.
 
 `test_cloud.py` exercises real RSA/PKCS#1 v1.5 block sizing. Skip it when its
