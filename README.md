@@ -58,8 +58,7 @@ and `cryptography` are absent.
 This is an independent, community project. It is **not affiliated with,
 authorized, or endorsed by xBloom**. "xBloom" is used only to say which machine
 this talks to. It communicates with the machine over its local BLE protocol,
-worked out for interoperability, which may change at any time with a firmware
-update and break this library without warning.
+worked out for interoperability.
 
 The software is provided **as is, without warranty of any kind**, express or
 implied. You use it at your own risk, and the authors and contributors are not
