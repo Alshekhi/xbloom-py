@@ -1,8 +1,8 @@
 # xbloom-py
 
 Async Python library for [xBloom Studio](https://xbloom.com) coffee brewers:
-the BLE protocol, recipe validation, over-the-air firmware updates, the
-optional cloud account API, and the community recipe hub.
+the BLE protocol, recipe validation, the optional cloud account API, and the
+community recipe hub.
 
 Unofficial, and not affiliated with or endorsed by xBloom. See
 [Disclaimer](#disclaimer).
@@ -63,8 +63,7 @@ update and break this library without warning.
 
 The software is provided **as is, without warranty of any kind**, express or
 implied. You use it at your own risk, and the authors and contributors are not
-liable for any damage, loss, or injury resulting from its use. See the
-[Firmware updates](#firmware-updates) section for the risk that matters most.
+liable for any damage, loss, or injury resulting from its use.
 
 ## License
 
