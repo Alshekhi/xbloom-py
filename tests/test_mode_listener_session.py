@@ -33,7 +33,9 @@ class FakeLink:
     def __init__(self):
         self.is_connected = True
         self.writes: list[int] = []
-        self.answers: dict[int, int | None] = {}   # code -> error (None = accept)
+        # code -> error (None = accept); the machine answers the handshake
+        self.answers: dict[int, int | None] = {ble.CMD_HANDSHAKE: None}
+        self.ignored = 0           # how many handshakes go unanswered first
         self.callback = None
         self.fail_writes = False
 
@@ -45,6 +47,9 @@ class FakeLink:
             raise RuntimeError("Service Discovery has not been performed yet")
         code = ble.frame_command_code(frame)
         self.writes.append(code)
+        if code == ble.CMD_HANDSHAKE and self.ignored:
+            self.ignored -= 1
+            return
         if code in self.answers:
             asyncio.get_running_loop().call_soon(
                 self.callback, None, _reply(code, self.answers[code]),
@@ -295,3 +300,201 @@ def test_an_unanswered_step_is_sent_twice_at_most():
                 await listener.send_prepare(_RECIPE)
         assert link.writes.count(8102) == 2
     _run_slow(test)
+
+
+# The machine takes no command and sends nothing until it has taken the
+# handshake, and one sent as the link opens can go unanswered. A session that
+# called itself ready then stayed silent for as long as it was held.
+
+def _run_opening(link: FakeLink, test, raw=None, timeout=0.03):
+    async def _device():
+        return object()
+
+    async def _ignore(_event):
+        return None
+
+    async def go():
+        phases: list = []
+        with patch.object(ble, "XBloomBleClient", _client_class(link)), \
+             patch.object(mode_listener, "HOLD_TICK_S", 0.01), \
+             patch.object(mode_listener, "HANDSHAKE_TIMEOUT_S", timeout):
+            listener = mode_listener.XBloomModeListener(
+                ble_device_resolver=_device, mode_name="connect",
+                notification_filter=lambda _decoded: None, on_event=_ignore,
+                on_lifecycle=lambda phase, data: phases.append((phase, data)),
+                on_raw=raw,
+            )
+            await listener.start()
+            try:
+                await test(listener, phases)
+            finally:
+                await listener.stop()
+    asyncio.run(go())
+
+
+async def _until(phases, phase):
+    for _ in range(100):
+        if any(p == phase for p, _ in phases):
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"no {phase}: {phases}")
+
+
+def test_an_unanswered_handshake_is_sent_again_before_the_session_is_ready():
+    link = FakeLink()
+    link.ignored = 2
+
+    async def test(listener, phases):
+        await _until(phases, "ready")
+        assert link.writes == [ble.CMD_HANDSHAKE] * 3
+    _run_opening(link, test)
+
+
+def test_a_session_the_machine_never_answers_fails_instead_of_being_ready():
+    link = FakeLink()
+    link.ignored = 100
+
+    async def test(listener, phases):
+        await _until(phases, "failed")
+        await asyncio.sleep(0.02)
+        assert phases == [("failed", {"reason": "connection_lost"})]
+        assert link.writes == [ble.CMD_HANDSHAKE] * mode_listener.HANDSHAKE_ATTEMPTS
+        assert not listener.is_running
+    _run_opening(link, test)
+
+
+def test_a_late_answer_to_an_earlier_handshake_counts():
+    class _Late(FakeLink):
+        async def write_gatt_char(self, _uuid, frame, response=False):
+            self.writes.append(ble.frame_command_code(frame))
+            if len(self.writes) == 1:
+                asyncio.get_running_loop().call_later(
+                    0.07, self.callback, None, _reply(ble.CMD_HANDSHAKE))
+    link = _Late()
+
+    async def test(listener, phases):
+        await _until(phases, "ready")
+        assert len(link.writes) == 2
+    _run_opening(link, test, timeout=0.05)
+
+
+def test_a_handshake_that_cannot_be_written_fails_the_session_once():
+    link = FakeLink()
+    link.fail_writes = True
+
+    async def test(listener, phases):
+        await _until(phases, "failed")
+        await asyncio.sleep(0.02)
+        assert phases == [("failed", {"reason": "connection_lost"})]
+    _run_opening(link, test)
+
+
+def test_a_link_that_also_fails_to_close_is_one_failure():
+    link = FakeLink()
+    link.ignored = 100
+    real = _client_class
+
+    def _bad_close(link):
+        class _Client(real(link)):
+            async def __aexit__(self, *_exc):
+                raise RuntimeError("disconnect failed")
+        return _Client
+
+    async def test(listener, phases):
+        await _until(phases, "failed")
+        await asyncio.sleep(0.02)
+        assert phases == [("failed", {"reason": "connection_lost"})]
+    with patch(f"{__name__}._client_class", _bad_close):
+        _run_opening(link, test)
+
+
+def test_a_stopped_session_that_will_not_close_is_no_failure():
+    link = FakeLink()
+    link.ignored = 100
+    real = _client_class
+
+    def _bad_close(link):
+        class _Client(real(link)):
+            async def __aexit__(self, *_exc):
+                raise RuntimeError("disconnect failed")
+        return _Client
+
+    async def test(listener, phases):
+        while not link.writes:
+            await asyncio.sleep(0.001)
+        await listener.stop()
+        assert phases == []
+    with patch(f"{__name__}._client_class", _bad_close):
+        _run_opening(link, test)
+
+
+def test_what_arrives_before_the_session_is_ready_reaches_the_host():
+    link, heard = FakeLink(), []
+
+    async def test(listener, phases):
+        await _until(phases, "ready")
+        assert ble.CMD_HANDSHAKE in heard   # the only frame came before it
+    _run_opening(link, test, raw=lambda decoded: heard.append(decoded["cmd"]))
+
+
+def test_a_status_read_while_opening_does_not_take_the_handshakes_answer():
+    link = FakeLink()
+    link.ignored = 1
+
+    async def test(listener, phases):
+        while not link.writes:
+            await asyncio.sleep(0.001)
+        with pytest.raises(RuntimeError):
+            await listener.read_status_snapshot(timeout=0.01)
+        await _until(phases, "ready")
+        assert link.writes == [ble.CMD_HANDSHAKE] * 2
+    _run_opening(link, test)
+
+
+def test_a_stop_just_after_the_answer_is_not_ready():
+    link = FakeLink()
+
+    async def test(listener, phases):
+        while not link.writes:
+            await asyncio.sleep(0.001)
+        await asyncio.sleep(0.02)   # answered, and settling
+        await listener.stop()
+        assert phases == []
+    _run_opening(link, test)
+
+
+def test_a_refused_handshake_is_an_answer():
+    # A machine that refuses everything is there all the same.
+    link = FakeLink()
+    link.answers[ble.CMD_HANDSHAKE] = 0x000040
+
+    async def test(listener, phases):
+        await _until(phases, "ready")
+        assert link.writes == [ble.CMD_HANDSHAKE]
+    _run_opening(link, test)
+
+
+def test_a_link_that_drops_during_the_handshake_fails_after_that_send():
+    link = FakeLink()
+    link.ignored = 100
+    link.is_connected = False
+
+    async def test(listener, phases):
+        await _until(phases, "failed")
+        assert len(link.writes) == 1
+        assert not any(p == "ready" for p, _ in phases)
+    _run_opening(link, test)
+
+
+def test_a_session_stopped_during_the_handshake_says_nothing():
+    link = FakeLink()
+    link.ignored = 100
+
+    async def test(listener, phases):
+        while not link.writes:
+            await asyncio.sleep(0.001)
+        await listener.stop()
+        assert not listener.is_running
+        assert not any(p in ("ready", "failed") for p, _ in phases)
+        assert len(link.writes) == 1
+    _run_opening(link, test)

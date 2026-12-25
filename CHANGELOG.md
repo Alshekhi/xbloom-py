@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A held session is ready once the machine answers.** `XBloomModeListener`
+  sent its handshake once and said `ready` whether or not it was taken; the
+  machine then ignored every command and sent nothing for as long as the
+  session was held. The handshake is now sent again until it is answered, and
+  a session that never gets an answer ends with `failed`, `connection_lost`.
+
 - **An error answer to a recipe step is a refusal.** Some machines answer a
   step of a brew with a notification of its own, 52000, instead of the step's
   code. It was ignored, so the step was re-sent and reported as unanswered; it

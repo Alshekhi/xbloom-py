@@ -12,7 +12,8 @@ All host coupling is injected by the caller:
     on_lifecycle(phase, payload) — sync callback for lifecycle transitions.
         phase ∈ {"connecting", "ready", "failed", "auto_stopped"}:
             "connecting"   {}                    — only on slow connect (>1s)
-            "ready"        {"summary": {...}}     — connect succeeded; subclass
+            "ready"        {"summary": {...}}     — connected, and the machine
+                                                    answered the handshake; subclass
                                                     populates summary via
                                                     ``_read_initial_state()``
             "failed"       {"reason": <str>}      — reason ∈ {machine_not_found,
@@ -39,7 +40,7 @@ import time
 from typing import Any, Awaitable, Callable, Coroutine
 
 from .ble import (
-    CMD_EXECUTE, CMD_HANDSHAKE, FFE1_UUID, FFE2_UUID, HANDSHAKE_DATA, SETTLE_AFTER_ECHO_S,
+    CMD_EXECUTE, FFE1_UUID, FFE2_UUID, SETTLE_AFTER_ECHO_S,
     CommandRefused, CommandUnanswered, NotTheMachine, _build_frame, build_brew_frames,
     NOTIFY_MACHINE_INFO, NotificationAssembler, decode_notification, packet_handshake,
 )
@@ -51,6 +52,10 @@ IDLE_TIMEOUT_SEC = 300              # default: auto-stop after 5 min silence
                                     # (callers may override)
 SLOW_CONNECT_THRESHOLD_SEC = 1.0    # only announce "connecting…" beyond this
 INITIAL_STATE_TIMEOUT_SEC = 3.0     # how long to wait for RD_MachineInfo
+HANDSHAKE_TIMEOUT_S = 3.0           # wait for its answer before sending it again,
+                                    # as long as a brew step's: slow adapters
+                                    # have taken more than 1.5 s
+HANDSHAKE_ATTEMPTS = 3              # unanswered this often, the link is no use
 HOLD_TICK_S = 1.0                   # how often the held session checks its link
 
 NotificationFilter = Callable[[dict], "dict | None"]
@@ -114,6 +119,9 @@ class XBloomModeListener:
         # Why the link was found gone, once it was — the hold loop ends the
         # session on it rather than waiting out the idle timer.
         self._link_lost: str | None = None
+        # Connected, but the machine has not answered the handshake.
+        self._opening = False
+        self._failed = False      # said so already: a session fails once
         self._task: asyncio.Task | None = None
         self._stop_evt = asyncio.Event()
         self._last_activity: float = 0.0
@@ -133,6 +141,7 @@ class XBloomModeListener:
             return
         self._stop_evt.clear()
         self._link_lost = None
+        self._failed = False
         # Capture the running loop here (start() runs on the host loop). The
         # bleak notification callback fires from a worker thread and needs
         # this reference to hand coroutines back to the loop.
@@ -226,7 +235,9 @@ class XBloomModeListener:
 
 
         loop = self._loop
-        if self._ble is None or loop is None:
+        if self._ble is None or loop is None or self._opening:
+            # Still opening, its own handshake brings the reply, and a second
+            # one would take the answer that one is waiting for.
             raise RuntimeError(f"[{self.mode_name} mode] no session holds the link")
         pending = self._status_future
         if pending is not None and not pending.done():
@@ -328,7 +339,7 @@ class XBloomModeListener:
         # Resolve device first (no BLE traffic yet).
         device = await self._resolve_device()
         if device is None:
-            self._on_lifecycle("failed", {"reason": "machine_not_found"})
+            self._fail("machine_not_found")
             _LOGGER.warning("[%s mode] machine not found", self.mode_name)
             return
 
@@ -346,6 +357,7 @@ class XBloomModeListener:
                 slow_handle.cancel()
                 self._client = ble._client  # noqa: SLF001
                 self._ble = ble
+                self._opening = True
 
                 # Local sync callback — proven-working pattern. Holds
                 # reference via closure.
@@ -366,7 +378,7 @@ class XBloomModeListener:
                         "[%s mode] start_notify failed: %s",
                         self.mode_name, err,
                     )
-                    self._on_lifecycle("failed", {"reason": "connection_lost"})
+                    self._fail("connection_lost")
                     return
 
                 # Yield to the loop a few times so bleak's notification
@@ -377,23 +389,11 @@ class XBloomModeListener:
                     await asyncio.sleep(0)
                 await asyncio.sleep(0.2)
 
-                # Handshake kickstart.
-                try:
-                    handshake = _build_frame(
-                        CMD_HANDSHAKE, list(HANDSHAKE_DATA),
-                    )
-                    await self._client.write_gatt_char(
-                        FFE1_UUID, handshake, response=False,
-                    )
-                    _LOGGER.debug(
-                        "[%s mode] handshake sent: %s",
-                        self.mode_name, handshake.hex(),
-                    )
-                except Exception as err:  # noqa: BLE001
-                    _LOGGER.warning(
-                        "[%s mode] handshake failed: %s",
-                        self.mode_name, err,
-                    )
+                if not await self._handshake(ble):
+                    if not self._stop_evt.is_set():
+                        self._fail("connection_lost")
+                    return
+                self._opening = False
 
                 # Initial-state summary (subclass hook).
                 try:
@@ -433,7 +433,7 @@ class XBloomModeListener:
                             "[%s mode] link lost (%s) — ending the session",
                             self.mode_name, self._link_lost,
                         )
-                        self._on_lifecycle("failed", {"reason": "connection_lost"})
+                        self._fail("connection_lost")
                         break
                     idle = time.monotonic() - self._last_activity
                     if idle > self._idle_timeout_s:
@@ -452,10 +452,51 @@ class XBloomModeListener:
                 "[%s mode] run failed: %s (%s)",
                 self.mode_name, err, reason,
             )
-            self._on_lifecycle("failed", {"reason": reason})
+            # Stopped on purpose, a link that will not close is not a failure.
+            if not self._stop_evt.is_set():
+                self._fail(reason)
         finally:
             self._client = None
             self._ble = None
+            self._opening = False
+
+    def _fail(self, reason: str) -> None:
+        """Say the session failed, once: closing a bad link can fail too."""
+        if not self._failed:
+            self._failed = True
+            self._on_lifecycle("failed", {"reason": reason})
+
+    async def _handshake(self, ble) -> bool:
+        """Send the handshake until the machine answers it.
+
+        It sends nothing and takes no command before that, and a handshake
+        sent as the link opens can go unanswered. False when it never answered,
+        the link failed, or the session was stopped meanwhile.
+        """
+        # One send at a time, so a stop or a dropped link is noticed between
+        # them; a late answer to one counts for the next.
+        for _ in range(HANDSHAKE_ATTEMPTS):
+            try:
+                answered = await ble.write_confirmed(
+                    "handshake", packet_handshake(),
+                    timeout=HANDSHAKE_TIMEOUT_S, max_attempts=1,
+                )
+            except CommandRefused:
+                answered = True   # an answer all the same: the machine is there
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("[%s mode] handshake failed: %s", self.mode_name, err)
+                return False
+            if answered:
+                await asyncio.sleep(SETTLE_AFTER_ECHO_S)
+            if self._stop_evt.is_set():
+                return False
+            if answered:
+                return True
+            if not getattr(self._client, "is_connected", True):
+                break
+        _LOGGER.warning(
+            "[%s mode] the machine did not answer the handshake", self.mode_name)
+        return False
 
     # _connect_and_subscribe is GONE — all BLE work happens inline
     # inside _run's `async with XBloomBleClient` block (see above).
